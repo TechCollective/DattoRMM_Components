@@ -87,7 +87,7 @@ A second run on the same device prints `Already at or above the minimum. No down
 
 ## Known limits
 
-- **The install folder changes with the version** (`C:\Program Files\Eclipse Adoptium\jdk-21.0.13.1+2-hotspot\`). The MSI moves `PATH` and `JAVA_HOME` if the original install set them, but an application configured with the old folder's full path will stop finding Java until it is re-pointed. Check what uses the JDK before going wide.
+- **The install folder changes with the version** (`C:\Program Files\Eclipse Adoptium\jdk-21.0.13.10002-hotspot\`). The MSI moves `PATH` and `JAVA_HOME` if the original install set them, but an application configured with the old folder's full path will stop finding Java until it is re-pointed. Check what uses the JDK before going wide.
 - **A Java program running during the update** may leave files in use. The script reports the reboot msiexec asks for and does not force it; until then the old version may still be the one running.
 - **Only MSI installs are seen.** A JDK unpacked from a `.zip`, or one bundled inside an application's own folder, is not detected and not updated.
 - **32-bit JDKs are not updated.** One below the minimum fails the job so it is not missed.
