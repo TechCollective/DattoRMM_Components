@@ -25,3 +25,6 @@ iana.org                    # the TLD list the public-safety scan reads, and whe
 10.99.0.1                   # WireGuard tunnel address in the same namespaces
 10.99.0.2                   # WireGuard tunnel address in the same namespaces
 system.io                   # the .NET namespace in PowerShell
+21.0.13.1                   # a Temurin JDK version number, in the Eclipse Temurin JDK component
+21.0.12.1                   # a Temurin JDK version number, in the same component's README
+installer.link              # a field of the Adoptium API response, read in PowerShell

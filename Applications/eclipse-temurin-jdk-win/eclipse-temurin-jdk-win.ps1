@@ -31,24 +31,24 @@ function Exit-With {
     exit $Code
 }
 
-# '21.0.13.1+2', 'jdk-21.0.13.1+2' or '21.0.13.1+2-LTS' -> @{ Parts = 21,0,13,1; Build = 2 }, or $null.
+# '21.0.13.1+2', 'jdk-21.0.13.1+2' or '21.0.13.1+2-LTS' -> @{ Nums = 21,0,13,1; BuildNum = 2 }, or $null.
 function ConvertTo-JavaVersion {
     param([string]$Text)
     if ("$Text".Trim() -notmatch '^(?:jdk-)?(\d+(?:\.\d+){0,5})(?:\+(\d+))?(?:-[A-Za-z]+)?$') { return $null }
     $build = 0
     if ($Matches[2]) { $build = [int]$Matches[2] }
-    return @{ Parts = @($Matches[1].Split('.') | ForEach-Object { [int]$_ }); Build = $build; Text = $Matches[0] -replace '^jdk-' }
+    return @{ Nums = @($Matches[1].Split('.') | ForEach-Object { [int]$_ }); BuildNum = $build; Text = $Matches[0] -replace '^jdk-' }
 }
 
 # -1, 0 or 1. Missing fields count as 0, so 21.0.13+9 is below 21.0.13.1+2.
 function Compare-JavaVersion {
     param($A, $B)
-    for ($i = 0; $i -lt [Math]::Max($A.Parts.Count, $B.Parts.Count); $i++) {
-        $x = 0; if ($i -lt $A.Parts.Count) { $x = $A.Parts[$i] }
-        $y = 0; if ($i -lt $B.Parts.Count) { $y = $B.Parts[$i] }
+    for ($i = 0; $i -lt [Math]::Max($A.Nums.Count, $B.Nums.Count); $i++) {
+        $x = 0; if ($i -lt $A.Nums.Count) { $x = $A.Nums[$i] }
+        $y = 0; if ($i -lt $B.Nums.Count) { $y = $B.Nums[$i] }
         if ($x -ne $y) { return [Math]::Sign($x - $y) }
     }
-    return [Math]::Sign($A.Build - $B.Build)
+    return [Math]::Sign($A.BuildNum - $B.BuildNum)
 }
 
 # Every MSI-registered Temurin JDK of the given major, from both registry views.
@@ -84,7 +84,7 @@ try {
     if (-not $minimum) {
         Exit-With 'FAILED' 1 "usrMinimumVersion '$env:usrMinimumVersion' is not a Java version such as 21.0.13.1+2."
     }
-    $major = $minimum.Parts[0]
+    $major = $minimum.Nums[0]
     $installIfMissing = "$env:usrInstallIfMissing".Trim().ToLower()
     if (-not $installIfMissing) { $installIfMissing = 'false' }
     if ($installIfMissing -notin 'true', 'false') {
@@ -124,7 +124,7 @@ try {
     $asset = @(Invoke-RestMethod -Uri $api -UseBasicParsing -TimeoutSec 60) | Where-Object { $_.binary.installer.link } | Select-Object -First 1
     if (-not $asset) { Exit-With 'FAILED' 1 "Adoptium lists no Temurin JDK $major MSI for Windows $apiArch." }
     $latest = ConvertTo-JavaVersion $asset.version.openjdk_version
-    if (-not $latest -or $latest.Parts[0] -ne $major) {
+    if (-not $latest -or $latest.Nums[0] -ne $major) {
         Exit-With 'FAILED' 1 "Adoptium returned an unexpected version '$($asset.version.openjdk_version)'."
     }
     Write-Output "Latest Temurin JDK $major for Windows ${apiArch}: $($latest.Text)"
@@ -145,8 +145,8 @@ try {
             Exit-With 'FAILED' 1 'The downloaded MSI does not match the SHA-256 Adoptium publishes. Nothing installed.'
         }
         $signature = Get-AuthenticodeSignature -LiteralPath $msi
-        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O="?Eclipse\.org Foundation') {
-            Exit-With 'FAILED' 1 "The downloaded MSI is not validly signed by the Eclipse Foundation (status $($signature.Status)). Nothing installed."
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '\bO="?Eclipse(\.org)? Foundation\b') {
+            Exit-With 'FAILED' 1 "The downloaded MSI is not validly signed by the Eclipse Foundation (status $($signature.Status), signer $($signature.SignerCertificate.Subject)). Nothing installed."
         }
         Write-Output "Checksum matches. Signature valid: $($signature.SignerCertificate.Subject)"
 

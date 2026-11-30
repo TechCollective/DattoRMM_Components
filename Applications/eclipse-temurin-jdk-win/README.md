@@ -70,7 +70,7 @@ Minimum: Temurin JDK 21 at 21.0.13.1+2 or newer
 Detected: Eclipse Temurin JDK with Hotspot 21.0.11+10 (x64)
 Latest Temurin JDK 21 for Windows x64: 21.0.13.1+2-LTS
 Downloading OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.msi
-Checksum matches. Signature valid: CN="Eclipse.org Foundation, Inc.", ...
+Checksum matches. Signature valid: CN=Eclipse Foundation, O=Eclipse Foundation, ...
 Install exit code: 0
 Verified: Eclipse Temurin JDK with Hotspot 21.0.13.1+2 (x64)
 STATUS=UPDATED
