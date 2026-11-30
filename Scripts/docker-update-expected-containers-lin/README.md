@@ -47,6 +47,13 @@ state**. It is the one supported way to change any of them.
 >   29 daemon in a sandbox, with systemd's answers simulated for the
 >   stopped-Docker steps, as for version 5; those steps have not run on a
 >   real systemd host, and nothing has run through a Datto agent.
+> - **Version 8** (2026-11-30) changes only Show (#139). A stopped container
+>   the list doesn't protect that matches an ignore pattern is now shown as
+>   `STOPPED, ignored`, saying the monitor does not alert on it; it was shown
+>   as `STOPPED, UNLISTED ... Add it to keep it`, which disagreed with the
+>   monitor. The prune stage on the line is unchanged, and so is every other
+>   action. Covered by the Tier 1 test, which runs in CI; not through a
+>   Datto agent.
 > - **Version 7** (2026-11-17) changes comments only. The script's header
 >   comment is short (what it is, what it changes, the exit codes) and points
 >   to this README; everything it said is here. Every line of code is the
@@ -144,7 +151,8 @@ installed in any of them is found, as in the monitors.
 | `MISSING` | An expected entry with no container at all |
 | `UNLISTED` | A running container not on the list |
 | `ignored` | A running container matching an ignore pattern |
-| `STOPPED, UNLISTED` | A stopped container the list doesn't protect (and no restart policy or `tc.keep` label does). After review the prune records it once it has been stopped `OLDER_THAN_HOURS`, and removes it `GRACE_HOURS` after that; Show says which stage it is at, below. Add it to keep it. |
+| `STOPPED, UNLISTED` | A stopped container the list doesn't protect (and no restart policy or `tc.keep` label does). After review the prune records it once it has been stopped `OLDER_THAN_HOURS`, and removes it `GRACE_HOURS` after that; Show says which stage it is at, below. Add it and start it to keep it; if it is stopped on purpose, Add ignore it. |
+| `STOPPED, ignored` | The same, for a container matching an ignore pattern: the monitor does not alert on it, and the prune removes it at the same stages. |
 | `UNREADABLE` | A container, running or stopped, whose Compose labels are not plain names. Shown as its container name and short id. It cannot be listed, and the prune never removes it. Find out where it came from. |
 
 The `STOPPED, UNLISTED` line reads the prune's record,

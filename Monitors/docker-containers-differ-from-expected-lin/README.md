@@ -135,6 +135,14 @@ again.
 > files left behind were the same every time, except where the directory was
 > not root's. Not yet through a Datto agent.
 >
+> **Version 12** (2026-11-30) changes only the text of the `PENDING`
+> diagnostic line (#139). It said to **Add** a container to keep it, which
+> for a container that is stopped on purpose trades this alert for a
+> permanent "stopped" one. It now also says to start a container that is
+> added, and to **Add ignore** one that is stopped on purpose. No result,
+> status or exit code changes. Covered by the Tier 1 test, which runs in CI;
+> not yet through a Datto agent.
+>
 > **Version 11** (2026-11-18) drops the check for the **version 1 layout** of
 > the prune, and changes nothing else. Version 10 also read
 > `/etc/systemd/system/tc-docker-prune.service` and reported a prune service
@@ -322,8 +330,18 @@ reported while the list is not reviewed: the prune removes nothing then, and
 clears the file. A missing file means nothing is waiting.
 
 On an alert the diagnostic has one `PENDING` line per container, with when it
-was recorded and when it goes, and says how to keep it (**Add** it to the list
-with Docker - Update Expected Containers [Lin]) or let it go (do nothing).
+was recorded and when it goes, and gives the three ways out, all through
+Docker - Update Expected Containers [Lin]:
+
+- **Keep it:** **Add** it to the list and start it. A stopped container on a
+  reviewed list alerts on every run (`usrMissingAction`), so Add alone is
+  wrong for a container that is meant to be stopped.
+- **It is stopped on purpose** (a run-once helper, see
+  [`docs/docker.md`](../../docs/docker.md#run-once-compose-helpers)): **Add
+  ignore** with a pattern for its key. It stops alerting, and the prune still
+  removes it.
+- **Let it go:** do nothing.
+
 Five are named in the status at most, then `and <n> more`.
 
 **A line that is not well formed is not trusted.** It is never shown; the
@@ -529,7 +547,7 @@ A container waiting to be removed:
 
     STATUS=1 stopped container will be removed by the prune (name:old-report from 2026-11-26); 4 expected: 4 running
     <-Start Diagnostic->
-    PENDING   name:old-report  - stopped container old-report, recorded 2026-11-20 04:09; the prune removes it from 2026-11-26 04:09. To keep it: Docker - Update Expected Containers [Lin], usrAction Add, usrItems name:old-report. To let it go: do nothing.
+    PENDING   name:old-report  - stopped container old-report, recorded 2026-11-20 04:09; the prune removes it from 2026-11-26 04:09. To keep it: Docker - Update Expected Containers [Lin], usrAction Add, usrItems name:old-report, and start it (a stopped container on the list alerts). If it is stopped on purpose (a run-once helper): usrAction Add ignore, usrItems ^name:old-report$ - this stops alerting and the prune still removes it. To let it go: do nothing.
     ...
 
 Every alert has a fix through **Docker - Update Expected Containers [Lin]**:
