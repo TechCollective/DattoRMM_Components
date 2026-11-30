@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "Eclipse Temurin JDK [Win]",
+    "category": "applications",
+    "description": "Updates an installed Eclipse Temurin JDK to a minimum version within its own major version; never changes major.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Applications/eclipse-temurin-jdk-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "1800",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "eclipse-temurin-jdk-win.ps1",
+  "variables": [
+    {
+      "name": "usrMinimumVersion",
+      "type": "string",
+      "direction": "false",
+      "description": "Lowest acceptable version. Its first number is the only major version checked or updated, e.g. 21.0.13.1+2 looks only at JDK 21.",
+      "defaultVal": "21.0.13.1+2"
+    },
+    {
+      "name": "usrInstallIfMissing",
+      "type": "boolean",
+      "direction": "false",
+      "description": "true = also install on devices with no Temurin JDK of that major version. false = leave them alone.",
+      "defaultVal": "false"
+    }
+  ]
+}

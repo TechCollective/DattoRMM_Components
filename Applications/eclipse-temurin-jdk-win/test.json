@@ -1,0 +1,77 @@
+{
+  "platforms": ["windows"],
+  "description": "Proves bad input is refused, that a machine with no Temurin JDK 21 is left alone, that an older MSI-installed JDK 21 is updated from Adoptium's live release (checksum and signature checked) while an installed JDK 17 keeps its version, that a second run changes nothing, that a minimum no release meets fails rather than installing, and that usrInstallIfMissing installs where the major is absent.",
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "A minimum that is not a version is refused",
+      "expectExitCode": 1,
+      "variables": { "usrMinimumVersion": "latest" },
+      "outputContains": [ "usrMinimumVersion", "STATUS=FAILED" ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A usrInstallIfMissing that is not true or false is refused",
+      "expectExitCode": 1,
+      "variables": { "usrInstallIfMissing": "maybe" },
+      "outputContains": [ "usrInstallIfMissing", "STATUS=FAILED" ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No Temurin JDK 21 installed: nothing changes",
+      "expectExitCode": 0,
+      "outputContains": [ "Nothing changed", "STATUS=NOT_INSTALLED" ]
+    },
+    {
+      "type": "command",
+      "label": "Fixture: install Temurin JDK 21.0.11+10 and JDK 17.0.16+8",
+      "script": "tests/install-old-jdks.ps1",
+      "timeoutSeconds": 900
+    },
+    {
+      "type": "runComponent",
+      "label": "JDK 21 below the minimum is updated",
+      "expectExitCode": 0,
+      "outputContains": [ "Detected: Eclipse Temurin JDK with Hotspot 21.0.11", "Signature valid:", "STATUS=UPDATED" ]
+    },
+    {
+      "type": "uninstallEntry",
+      "label": "JDK 17 is still on the version it had",
+      "displayName": "^Eclipse Temurin JDK with Hotspot 17\\.0\\.16",
+      "scope": "machine"
+    },
+    {
+      "type": "command",
+      "label": "The old JDK 21 is no longer registered",
+      "run": "Get-ItemProperty 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | Where-Object { $_.DisplayName -like 'Eclipse Temurin JDK*' } | ForEach-Object { $_.DisplayName }",
+      "outputContains": [ "Hotspot 21." ],
+      "outputNotContains": [ "Hotspot 21.0.11" ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run: at the minimum, no download",
+      "expectExitCode": 0,
+      "outputContains": [ "No download needed.", "STATUS=UP_TO_DATE" ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A minimum no release meets fails without installing",
+      "expectExitCode": 1,
+      "variables": { "usrMinimumVersion": "21.0.999+1" },
+      "outputContains": [ "is below the minimum", "STATUS=FAILED" ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrInstallIfMissing installs a major that is absent",
+      "expectExitCode": 0,
+      "variables": { "usrMinimumVersion": "25.0.1+8", "usrInstallIfMissing": "true" },
+      "outputContains": [ "STATUS=INSTALLED" ]
+    },
+    {
+      "type": "uninstallEntry",
+      "label": "JDK 25 is registered",
+      "displayName": "^Eclipse Temurin JDK with Hotspot 25\\.",
+      "scope": "machine"
+    }
+  ]
+}
