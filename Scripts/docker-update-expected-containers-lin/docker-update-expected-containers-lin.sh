@@ -326,22 +326,25 @@ show() {
     # Stopped containers the list does not protect (and no restart policy or
     # tc.keep does): once the list is reviewed the prune records each one that
     # has been stopped OLDER_THAN_HOURS, and removes it GRACE_HOURS later.
-    local older grace pending id at
+    local older grace pending id at label advice
     older="$(prune_setting OLDER_THAN_HOURS 168)"; grace="$(prune_setting GRACE_HOURS 144)"
     pending="$(tc_pending_lines "$PENDING_FILE")"
     printf '%s\n' "$rows" | awk -F'\t' -v OFS='\t' '$4 != "true" && $9 == "n" && $8 == "n" && $5 != "always" && $5 != "unless-stopped" && $2 !~ /^unreadable:/ {print $2, $1}' \
         | sort -u | while IFS=$'\t' read -r k id; do
         tc_list "$EXPECTED_FILE" | grep -qxF -- "$k" && continue
         printf '%s\n' "$rows" | awk -F'\t' -v k="$k" '$2 == k && $4 == "true" {f=1} END {exit !f}' && continue
+        # An ignore pattern stops the monitor's alert, not the prune.
+        label="STOPPED, UNLISTED"; advice="Add it to keep it"
+        if tc_ignored "$k"; then label="STOPPED, ignored"; advice="it matches an ignore pattern, so the monitor does not alert on it"; fi
         if ! tc_reviewed; then
-            say "  STOPPED, UNLISTED  $k  - nothing is removed until the list is reviewed; after that the prune records it, then removes it ${grace}h later; Add it to keep it"
+            say "  $label  $k  - nothing is removed until the list is reviewed; after that the prune records it, then removes it ${grace}h later; $advice"
             continue
         fi
         at="$(printf '%s\n' "$pending" | awk -F'\t' -v id="$id" -v k="$k" '$1 == id && $2 == k {print $4; exit}')"
         if [ -n "$at" ]; then
-            say "  STOPPED, UNLISTED  $k  - WAITING: recorded for removal $(date -d "@$at" '+%Y-%m-%d %H:%M %Z'); the prune can remove it from $(date -d "@$(( at + grace * 3600 ))" '+%Y-%m-%d %H:%M %Z'); Add it to keep it"
+            say "  $label  $k  - WAITING: recorded for removal $(date -d "@$at" '+%Y-%m-%d %H:%M %Z'); the prune can remove it from $(date -d "@$(( at + grace * 3600 ))" '+%Y-%m-%d %H:%M %Z'); $advice"
         else
-            say "  STOPPED, UNLISTED  $k  - not yet recorded for removal: the prune records it once it has been stopped ${older}h, then removes it ${grace}h later; Add it to keep it"
+            say "  $label  $k  - not yet recorded for removal: the prune records it once it has been stopped ${older}h, then removes it ${grace}h later; $advice"
         fi
     done
     # Compose labels that are not plain names: no key, so never listed, and

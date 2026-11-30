@@ -5,7 +5,7 @@
     "description": "Alerts when an expected Docker container is stopped or gone (including when Docker is stopped), Docker does not answer within 40 seconds, a stopped container is waiting to be removed by the prune, the host's prune is out of date, or the list has gone unreviewed for usrUnreviewedAfterDays; reports unlisted containers, aged from when first seen. Never starts a stopped Docker; writes only its first-seen file. https://github.com/TechCollective/DattoRMM_Components",
     "uid": "",
     "hash": "",
-    "version": "11",
+    "version": "12",
     "timeout": "120",
     "securityLevel": "4",
     "installType": "unix"
@@ -58,7 +58,7 @@
       "name": "usrPendingRemovalAction",
       "type": "map",
       "direction": "false",
-      "description": "What a stopped container the prune has recorded for removal does: Alert (default), Warn (named in the status only), or Ignore. One whose key matches an ignore pattern is counted but never alerts. Add it to the list to keep it.",
+      "description": "What a stopped container the prune has recorded for removal does: Alert (default), Warn (named in the status only), or Ignore. One whose key matches an ignore pattern is counted but never alerts. To keep it, Add it to the list and start it; if it is stopped on purpose, Add ignore it.",
       "defaultVal": "Alert",
       "options": [
         { "name": "Alert", "value": "alert" },

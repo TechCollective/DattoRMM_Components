@@ -657,7 +657,7 @@ if [ "$usrPendingRemovalAction" != "ignore" ] && [ "$UNREVIEWED" -eq 0 ] \
         else
             PENDING+=("$pkey from $(date -d "@$from" '+%Y-%m-%d')")
             PENDING_ALERTABLE=$((PENDING_ALERTABLE + 1))
-            PENDING_DIAG+=("PENDING   $pkey  - stopped container $pname, recorded $(date -d "@$pat" '+%Y-%m-%d %H:%M'); the prune removes it from $(date -d "@$from" '+%Y-%m-%d %H:%M'). To keep it: Docker - Update Expected Containers [Lin], usrAction Add, usrItems $pkey. To let it go: do nothing.")
+            PENDING_DIAG+=("PENDING   $pkey  - stopped container $pname, recorded $(date -d "@$pat" '+%Y-%m-%d %H:%M'); the prune removes it from $(date -d "@$from" '+%Y-%m-%d %H:%M'). To keep it: Docker - Update Expected Containers [Lin], usrAction Add, usrItems $pkey, and start it (a stopped container on the list alerts). If it is stopped on purpose (a run-once helper): usrAction Add ignore, usrItems ^$pkey\$ - this stops alerting and the prune still removes it. To let it go: do nothing.")
         fi
     done <<<"$PLINES"
 fi

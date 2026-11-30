@@ -193,7 +193,7 @@ From **Docker - Containers Differ From Expected [Lin]**:
 |---|---|---|
 | `... stopped (name:x)` or `... missing (compose:p/s)` | An expected container is not running, or no longer exists | Start or redeploy it. If it was retired on purpose, **Remove** it from the list |
 | `Docker is stopped ...; its expected containers are not running` | `docker.service` is stopped on a host with expected containers | If that was on purpose, it clears when Docker starts. Otherwise `systemctl start docker` |
-| `N stopped container(s) will be removed by the prune (name:x from <date>)` | The prune has recorded a stopped container and will remove it on that date | To keep it: **Add** it to the list. To let it go: do nothing |
+| `N stopped container(s) will be removed by the prune (name:x from <date>)` | The prune has recorded a stopped container and will remove it on that date | To keep it: **Add** it to the list and start it. If it is stopped on purpose: **Add ignore** it (see [Run-once Compose helpers](#run-once-compose-helpers)). To let it go: do nothing |
 | `list NOT REVIEWED for N days` | Nobody has confirmed this host's list | Do step 4 above. While it is unreviewed, stopped or missing containers do not alert on their own |
 | `prune on this host is version N, older than M` | The host's installed prune is out of date | Run Configure Host Maintenance on the host again |
 | `unlisted (name:x)` | A container has been running for over 24 hours and is not on the list (a warning by default, not an alert) | If it belongs there, **Add** it; if it churns, **Add ignore**; otherwise find out where it came from |
@@ -212,6 +212,26 @@ the registry and whose new image is at least 7 days old (containers on pinned
 versions are reported, not alerted), or a registry that has not answered for
 7 days (usually a broken `docker login` for root, or permanent rate limiting).
 It never pulls an image.
+
+### Run-once Compose helpers
+
+Many Compose stacks have containers that run once during `docker compose up`
+and then stay stopped: they copy data into a volume, write a config file or
+run a database migration. They have no restart policy, so after review the
+prune records them and the monitor alerts that they will be removed.
+
+Do not **Add** them. A stopped container on a reviewed list alerts on every
+run. Their exit code does not help either: a helper that idles after its work
+is killed at shutdown and shows 137, like a service that died.
+
+- **Add ignore** a pattern that names only the helper services, for example
+  `^compose:shop/(init-data|migrate)$`. The alert stops, the real services
+  stay covered, and the pattern still matches after the next deploy. The
+  prune still removes the helpers, which is harmless: it never touches
+  volumes, and the next `docker compose up` recreates them.
+- To keep the containers as well, label them `tc.keep`, for example in a
+  `docker-compose.override.yml`. The prune leaves them and the monitor does
+  not report them.
 
 ### When Docker is stopped on purpose
 
