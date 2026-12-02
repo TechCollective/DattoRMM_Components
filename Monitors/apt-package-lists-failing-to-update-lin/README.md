@@ -153,6 +153,12 @@ stable main`, run it, and remove the file.
   apt prints one for a fetch it then retries successfully.
 - **The 900-second limit** is tested with a shim for `timeout`, not a
   repository that really hangs.
+- **A host with no repositories at all is healthy.** Sources that parse but
+  list nothing give `updated from 0 repository host(s)` and exit 0, though
+  such a host gets no updates either.
+- **Hiding a login is broad on purpose.** Everything from `://` to the last
+  `@` of the word is replaced, so a URI with an `@` in its path loses its host
+  name in the quoted line. apt's own `E:` line still names the file.
 - Tested on Ubuntu only. Debian uses the same apt; not run there.
 - Needs bash, GNU `timeout`, `stat`, `sed -E` and `awk`, all present on any
   APT-based system.
@@ -164,3 +170,4 @@ stable main`, run it, and remove the file.
 - Level: the packer's default (1) is in `component.json`; the level of the
   component this replaces was not to hand. Decide at save time.
 - Whether repeated skipped runs should alert after some count.
+- Whether a host with no repositories should alert.

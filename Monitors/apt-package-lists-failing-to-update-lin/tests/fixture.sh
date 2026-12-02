@@ -4,7 +4,7 @@
 #                      a local file: repository, so no run depends on a mirror.
 #                      Shims for timeout and dpkg-query go first on the root PATH.
 #   healthy            back to that one source, and no lock held
-#   malformed-list     healthy, plus a .list line with no component (and a login)
+#   malformed-list     healthy, plus a .list line with no component (and a login whose password holds @ and /)
 #   malformed-sources  healthy, plus a deb822 file whose 2nd stanza has no Components
 #   unreachable        healthy, plus a repository on a reserved .invalid host
 #   lock SECONDS       healthy, plus a process holding the package list lock
@@ -53,7 +53,7 @@ healthy)
 	baseline; echo "sources: tc-test.list only" ;;
 malformed-list)
 	baseline
-	echo 'deb http://user:pw@repo.example.com/ubuntu jammy-updates' > "$L/tc-test-bad.list"
+	echo 'deb http://user:p@s/w@repo.example.com/ubuntu jammy-updates' > "$L/tc-test-bad.list"
 	echo "added a .list line with no component" ;;
 malformed-sources)
 	baseline

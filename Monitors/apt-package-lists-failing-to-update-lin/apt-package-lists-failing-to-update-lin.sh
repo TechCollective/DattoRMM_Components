@@ -40,8 +40,10 @@ blnResultEmitted=0
 
 # A sources line can carry a login (https://user:password@host/...). apt hides
 # it in its own messages; this hides it in the lines quoted from the files.
+# Everything from :// to the last @ of the word goes, since a password may
+# itself hold / or @. A URI with an @ in its path loses its host too.
 redact() {
-	sed -E 's#://[^/@[:space:]]+@#://<redacted>@#g'
+	sed -E 's#://[^[:space:]]*@#://<redacted>@#g'
 }
 
 emit_result() {
