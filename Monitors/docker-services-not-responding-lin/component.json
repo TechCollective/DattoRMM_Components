@@ -1,0 +1,88 @@
+{
+  "general": {
+    "name": "Docker - Services Not Responding [Lin]",
+    "category": "monitors",
+    "description": "Alerts when a running container's published port, Traefik route or recognised database stops answering. Runs one command inside database containers.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-services-not-responding-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "4",
+    "installType": "unix"
+  },
+  "body": "docker-services-not-responding-lin.sh",
+  "variables": [
+    {
+      "name": "usrConsecutive",
+      "type": "string",
+      "direction": "false",
+      "description": "Runs in a row a check must fail before it alerts. 1-10. 1 alerts on the first failure.",
+      "defaultVal": "2"
+    },
+    {
+      "name": "usrProbeTimeout",
+      "type": "string",
+      "direction": "false",
+      "description": "Seconds one check may take. 1-10. A failing check is tried twice.",
+      "defaultVal": "5"
+    },
+    {
+      "name": "usrCheckPorts",
+      "type": "map",
+      "direction": "false",
+      "description": "Check that each published TCP port accepts a connection on the container's own address.",
+      "defaultVal": "Yes",
+      "options": [
+        {
+          "name": "Yes",
+          "value": "yes"
+        },
+        {
+          "name": "No",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "name": "usrCheckRoutes",
+      "type": "map",
+      "direction": "false",
+      "description": "Ask the local Traefik for each hostname a router label names; no answer or an HTTP 5xx fails.",
+      "defaultVal": "Yes",
+      "options": [
+        {
+          "name": "Yes",
+          "value": "yes"
+        },
+        {
+          "name": "No",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "name": "usrCheckSoftware",
+      "type": "map",
+      "direction": "false",
+      "description": "Run a readiness probe for software recognised by image name. The database probes run one command inside the container.",
+      "defaultVal": "Yes",
+      "options": [
+        {
+          "name": "Yes",
+          "value": "yes"
+        },
+        {
+          "name": "No",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "name": "usrExclude",
+      "type": "string",
+      "direction": "false",
+      "description": "Extended regex matched against container names; matches are not checked. e.g. ^(ci-|tmp-)",
+      "defaultVal": ""
+    }
+  ]
+}

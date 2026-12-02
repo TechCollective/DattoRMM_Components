@@ -28,3 +28,4 @@ system.io                   # the .NET namespace in PowerShell
 21.0.13.1                   # a Temurin JDK version number, in the Eclipse Temurin JDK component
 21.0.12.1                   # a Temurin JDK version number, in the same component's README
 installer.link              # a field of the Adoptium API response, read in PowerShell
+tc.check.software           # a Docker label name read by the Docker - Services Not Responding monitor, not a domain

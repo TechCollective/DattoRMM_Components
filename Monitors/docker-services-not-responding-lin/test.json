@@ -1,0 +1,417 @@
+{
+ "platforms": [
+  "linux"
+ ],
+ "description": "On a runner with Docker. Four fixture containers from one small image: a web server with a published port and a Traefik router label, a stand-in Traefik (an image named traefik that answers every hostname, and 502 for one), a stand-in PostgreSQL (an image named postgres with a pg_isready the test controls) and a container with nothing to check. Proves: every check is found from what Docker says and passes; a published port nothing listens on fails although Docker's forwarder accepts a connection on the host port; a failure is named on its first run and alerts on the second (usrConsecutive), and at once when the state cannot be saved; usrExclude, the three usrCheck switches and the tc.check.* labels (skip, tcp, http, exec, and ones not understood) do what the README says; a route answering 502 fails and a PathPrefix gives its path; a failing software probe alerts, and one whose tool is missing never does; without a Traefik container routes are not checked and the status says so; bad input is refused; TERM mid-run gives one fallback result block.",
+ "variables": {},
+ "steps": [
+  {
+   "type": "command",
+   "label": "The script carries the shared blocks the other Docker monitors carry (result, bounded, running, state, monitor state), one copy each, and prints no result marker outside the result block",
+   "outputContains": [
+    "result: 1 start, 1 end",
+    "bounded: 1 start, 1 end",
+    "running: 1 start, 1 end",
+    "state: 1 start, 1 end",
+    "monitor state: 1 start, 1 end",
+    "markers printed outside the result block: 0"
+   ],
+   "timeoutSeconds": 120,
+   "run": "f=Monitors/docker-services-not-responding-lin/docker-services-not-responding-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state'; do echo \"$b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b\\$\" $f) end\"; done; echo \"markers printed outside the result block: $(sed '/^# >>> tc-docker result: /,/^# <<< tc-docker result$/d' \"$f\" | grep -v '^[[:space:]]*#' | grep -cE '(Start|End) (Result|Diagnostic)')\""
+  },
+  {
+   "type": "command",
+   "label": "Fixtures: a web container with a published port and a Traefik router label, a stand-in Traefik, a stand-in PostgreSQL, and a container with nothing to check",
+   "outputContains": [
+    "fixtures ready: tc-svc-pg tc-svc-plain tc-svc-traefik tc-svc-web"
+   ],
+   "timeoutSeconds": 300,
+   "script": "tests/setup.sh"
+  },
+  {
+   "type": "command",
+   "label": "No saved state from an earlier run",
+   "outputContains": [
+    "cleared"
+   ],
+   "timeoutSeconds": 120,
+   "run": "rm -f /var/lib/tc-docker/service-checks.tsv; echo cleared"
+  },
+  {
+   "type": "runComponent",
+   "label": "Everything answers: two published ports, one route asked through the stand-in Traefik by hostname, one software probe; the container with nothing to check is named",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed on 4 container(s) (2 port, 1 route, 1 software, 0 label)",
+    "no check applies to 1 container(s): tc-svc-plain"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "Diagnostic"
+   ]
+  },
+  {
+   "type": "command",
+   "label": "A container that publishes port 80 and listens on nothing. Docker's own forwarder still accepts a connection on the host port, which is why the monitor asks the container's address",
+   "outputContains": [
+    "tc-svc-deaf is running"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker run -d --name tc-svc-deaf -p 127.0.0.1:18082:80 python:3.12-alpine sleep 3600 >/dev/null && sleep 1 && (exec 3<>/dev/tcp/127.0.0.1/18082) 2>/dev/null; echo \"host port connect: $?\"; docker ps --filter name=tc-svc-deaf --format '{{.Names}} is running'"
+  },
+  {
+   "type": "runComponent",
+   "label": "First run that sees the dead port: named in the status, no alert yet (usrConsecutive 2)",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=4 of 5 service check(s) passed",
+    "failing, not yet alerting (alerts after 2 runs in a row): tc-svc-deaf port 80: nothing accepts connections on "
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "Diagnostic"
+   ]
+  },
+  {
+   "type": "runComponent",
+   "label": "Second run in a row: alert, with the diagnostic",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=1 service check(s) failing: tc-svc-deaf port 80: nothing accepts connections on ",
+    "4 of 5 passed",
+    "FAILING      tc-svc-deaf port 80",
+    "(failed 2 run(s) in a row)",
+    "Routes are asked through Traefik container 'tc-svc-traefik' at http://127.0.0.1:18081"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ]
+  },
+  {
+   "type": "runComponent",
+   "label": "usrExclude leaves the container out",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed",
+    "1 container(s) left out by usrExclude or tc.check.skip"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrExclude": "^tc-svc-deaf$"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "usrCheckPorts No: no port is checked",
+   "expectExitCode": 0,
+   "outputContains": [
+    "(0 port, 1 route, 1 software, 0 label)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrCheckPorts": "no"
+   }
+  },
+  {
+   "type": "command",
+   "label": "The same container with the label tc.check.skip=true",
+   "outputContains": [
+    "started"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-deaf >/dev/null; docker run -d --name tc-svc-deaf -l tc.check.skip=true -p 127.0.0.1:18082:80 python:3.12-alpine sleep 3600 >/dev/null && echo started"
+  },
+  {
+   "type": "runComponent",
+   "label": "tc.check.skip=true: not checked, and counted",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed",
+    "1 container(s) left out by usrExclude or tc.check.skip"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "command",
+   "label": "Without saved state a failure cannot be seen twice, so it alerts at once: a file where the state directory should be",
+   "outputContains": [
+    "state directory replaced by a file"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-deaf >/dev/null; docker run -d --name tc-svc-deaf -p 127.0.0.1:18082:80 python:3.12-alpine sleep 3600 >/dev/null; rm -rf /var/tmp/tc-svc/state-aside; mv /var/lib/tc-docker /var/tmp/tc-svc/state-aside && : > /var/lib/tc-docker && echo 'state directory replaced by a file'"
+  },
+  {
+   "type": "runComponent",
+   "label": "State cannot be saved: the first failure alerts, and the status says why",
+   "expectExitCode": 1,
+   "outputContains": [
+    "tc-svc-deaf port 80",
+    "state not saved (/var/lib/tc-docker is not a directory), so a failing check alerts on its first run"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ]
+  },
+  {
+   "type": "command",
+   "label": "Put the state directory back; remove the dead container",
+   "outputContains": [
+    "restored"
+   ],
+   "timeoutSeconds": 120,
+   "run": "rm -f /var/lib/tc-docker && mv /var/tmp/tc-svc/state-aside /var/lib/tc-docker && docker rm -f tc-svc-deaf >/dev/null && echo restored"
+  },
+  {
+   "type": "command",
+   "label": "A container with a route the stand-in Traefik answers 502 for, a path taken from PathPrefix, and the three label checks: tcp on 80 (answers) and 81 (does not), http on 80/healthz, exec of a command that succeeds",
+   "outputContains": [
+    "started"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker run -d --name tc-svc-labels -v /var/tmp/tc-svc/server.py:/server.py:ro -l 'traefik.http.routers.b.rule=Host(`bad.example.com`) && PathPrefix(`/api`)' -l tc.check.tcp=80,81 -l 'tc.check.exec=test -f /server.py' -l tc.check.http=80/healthz python:3.12-alpine python3 /server.py >/dev/null && sleep 2 && echo started"
+  },
+  {
+   "type": "runComponent",
+   "label": "usrConsecutive 1: the 502 route and the dead tcp port alert on the first run; the three label checks that pass are counted",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=2 service check(s) failing: tc-svc-labels route bad.example.com/api: HTTP 502; tc-svc-labels tcp 81: nothing accepts connections on ",
+    "7 of 9 passed",
+    "(2 port, 1 route, 1 software, 3 label)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "usrCheckRoutes No: only the dead tcp port is left",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=1 service check(s) failing: tc-svc-labels tcp 81"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1",
+    "usrCheckRoutes": "no"
+   }
+  },
+  {
+   "type": "command",
+   "label": "Labels that are not understood: tc.check.tcp=http and tc.check.ports=maybe",
+   "outputContains": [
+    "started"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-labels >/dev/null; docker run -d --name tc-svc-labels -l tc.check.tcp=http -l tc.check.ports=maybe python:3.12-alpine sleep 3600 >/dev/null && echo started"
+  },
+  {
+   "type": "runComponent",
+   "label": "A label that is not understood is ignored and named",
+   "expectExitCode": 0,
+   "outputContains": [
+    "label not understood and ignored: tc-svc-labels tc.check.",
+    "tc-svc-labels tc.check.tcp"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "command",
+   "label": "The stand-in pg_isready now exits 2",
+   "outputContains": [
+    "changed"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-labels >/dev/null; printf '#!/bin/sh\\nexit 2\\n' > /var/tmp/tc-svc/pgbin/pg_isready && echo changed"
+  },
+  {
+   "type": "runComponent",
+   "label": "Software probe fails: alert naming PostgreSQL and the exit code",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=1 service check(s) failing: tc-svc-pg PostgreSQL (pg_isready): the command failed (exit 2)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "usrCheckSoftware No: the probe is not made",
+   "expectExitCode": 0,
+   "outputContains": [
+    "(2 port, 1 route, 0 software, 0 label)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1",
+    "usrCheckSoftware": "no"
+   }
+  },
+  {
+   "type": "command",
+   "label": "pg_isready removed from the container",
+   "outputContains": [
+    "removed"
+   ],
+   "timeoutSeconds": 120,
+   "run": "rm -f /var/tmp/tc-svc/pgbin/pg_isready && echo removed"
+  },
+  {
+   "type": "runComponent",
+   "label": "The probe's tool is not in the container: said in the status, never an alert",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 3 service check(s) passed",
+    "could not be made, its tool is not in the container: tc-svc-pg PostgreSQL (pg_isready)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "command",
+   "label": "The stand-in Traefik stopped",
+   "outputContains": [
+    "stopped"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker stop -t 1 tc-svc-traefik >/dev/null && echo stopped"
+  },
+  {
+   "type": "runComponent",
+   "label": "No Traefik container: the route is not checked, and the status says so",
+   "expectExitCode": 0,
+   "outputContains": [
+    "1 route(s) not checked, no running Traefik container with a published port 443 or 80 was found"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "1"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "Bad input: usrConsecutive 0",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrConsecutive must be a whole number from 1 to 10, got '0'"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrConsecutive": "0"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "Bad input: usrProbeTimeout 99",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrProbeTimeout must be a whole number of seconds from 1 to 10, got '99'"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrProbeTimeout": "99"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "Bad input: usrCheckPorts maybe",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrCheckPorts must be yes or no, got 'maybe'"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrCheckPorts": "maybe"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "Bad input: usrExclude is not a regular expression",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrExclude is not a valid extended regular expression"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrExclude": "("
+   }
+  },
+  {
+   "type": "command",
+   "label": "Unexpected exit: TERM three seconds into a run with a docker that never answers gives one fallback result block",
+   "outputContains": [
+    "STATUS=Check could not run: the monitor stopped unexpectedly (exit ",
+    "result within 5 seconds of TERM",
+    "start markers: 1, end markers: 1, STATUS lines: 1"
+   ],
+   "timeoutSeconds": 120,
+   "script": "tests/kill.sh"
+  },
+  {
+   "type": "command",
+   "label": "Remove the fixtures",
+   "outputContains": [
+    "removed"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain >/dev/null 2>&1; docker rmi tc-test/traefik:1 tc-test/postgres:1 >/dev/null 2>&1; rm -rf /var/tmp/tc-svc; echo removed"
+  }
+ ]
+}
