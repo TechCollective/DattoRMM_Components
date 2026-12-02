@@ -256,9 +256,6 @@ Never a client first.
 - UDP ports are not checked.
 - bash 4.2 or later; GNU `timeout` (with `-k`), `stat` and `mv` (`-T`).
 - "Docker is stopped" relies on systemd, as in the other Docker monitors.
-- The shared blocks' opening comments still name three Docker monitors. This
-  is the fourth; the copies are identical, and the comments are to be
-  corrected in all four together.
 
 ## Open questions
 
