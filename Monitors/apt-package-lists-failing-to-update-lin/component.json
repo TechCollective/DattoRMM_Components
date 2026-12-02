@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "APT - Package Lists Failing to Update [Lin]",
+    "category": "monitors",
+    "description": "Alerts when APT sources won't parse or apt-get update fails, including unreachable repos; refreshes package lists each run.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/apt-package-lists-failing-to-update-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "1800",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "apt-package-lists-failing-to-update-lin.sh",
+  "variables": [
+    {
+      "name": "usrLockWaitSeconds",
+      "type": "string",
+      "direction": "false",
+      "description": "Whole seconds, 0-600. How long to wait for another APT process to release the package list lock before skipping this run.",
+      "defaultVal": "300"
+    }
+  ]
+}

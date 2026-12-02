@@ -1,0 +1,228 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "The runner's APT sources are moved aside for one local file: repository, so no run depends on a mirror, and are put back at the end. Healthy is OK. A .list line with no component and a deb822 stanza with no Components each alert, quoting the line or stanza (a login in it hidden) and the file's date. A repository on a reserved .invalid host alerts, both with --error-on=any and on the old-apt path (a dpkg-query shim reports apt 2.0.6), where plain apt-get update exits 0. A timeout shim reporting 124 alerts as a hanging repository. With the package list lock held by another process the run is skipped with exit 0 once usrLockWaitSeconds is up, and carries on when the lock is released in time. usrLockWaitSeconds of abc or 601 is refused with exit 1. No apt-get on the PATH is OK, nothing to check. TERM mid-run still prints one fallback result block, within 5 seconds.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "The runner's sources moved aside; one local file: repository; shims for timeout and dpkg-query",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh setup",
+      "outputContains": [
+        "fixtures ready"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Healthy: sources parse and the lists update",
+      "outputContains": [
+        "STATUS=APT sources parse and package lists updated from 1 repository host(s)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A .list line with no component, carrying a login",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh malformed-list",
+      "outputContains": [
+        "added a .list line"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Malformed .list entry: alert, with the line (login hidden) and the file's date",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=APT sources cannot be read, so this host gets no updates: E: Malformed entry 1 in list file /etc/apt/sources.list.d/tc-test-bad.list (Component)",
+        "<-Start Diagnostic->",
+        "/etc/apt/sources.list.d/tc-test-bad.list line 1: deb http://<redacted>@repo.example.com/ubuntu jammy-updates",
+        "/etc/apt/sources.list.d/tc-test-bad.list last modified: 20",
+        "apt-get indextargets exited 100:"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A deb822 .sources file whose second stanza has no Components",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh malformed-sources",
+      "outputContains": [
+        "added a deb822 file"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Malformed deb822 stanza: alert, with the stanza apt counted",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=APT sources cannot be read, so this host gets no updates: E: Malformed entry 2 in sources file /etc/apt/sources.list.d/tc-test-bad.sources (Component)",
+        "/etc/apt/sources.list.d/tc-test-bad.sources stanza 2:",
+        "URIs: http://repo.example.com/ubuntu",
+        "/etc/apt/sources.list.d/tc-test-bad.sources last modified: 20"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A repository on a reserved .invalid host",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh unreachable",
+      "outputContains": [
+        "added a repository on repo.invalid"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Unreachable repository: alert (plain apt-get update exits 0 here)",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=APT package list update failed, so this host may not be getting updates: E: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
+        "<-Start Diagnostic->",
+        "apt-get update exited 100 (apt "
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Unreachable repository, apt too old for --error-on (dpkg-query says 2.0.6): alert, read from the warnings",
+      "expectExitCode": 1,
+      "variables": {
+        "tcTestAptVersion": "2.0.6"
+      },
+      "outputContains": [
+        "STATUS=APT package list update failed, so this host may not be getting updates: W: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
+        "apt-get update exited 100 (apt 2.0.6):"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Back to the one good source",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh healthy",
+      "outputContains": [
+        "tc-test.list only"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Healthy, apt too old for --error-on: OK",
+      "variables": {
+        "tcTestAptVersion": "2.0.6"
+      },
+      "outputContains": [
+        "STATUS=APT sources parse and package lists updated from 1 repository host(s)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "apt-get update does not finish (timeout reports 124): alert",
+      "expectExitCode": 1,
+      "variables": {
+        "tcTestTimeout": "1"
+      },
+      "outputContains": [
+        "STATUS=APT package list update did not finish within 900s; a repository is hanging",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Another process holds the package list lock",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh lock 120",
+      "outputContains": [
+        "package list lock held for 120s"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Lock held past usrLockWaitSeconds=3: skipped, exit 0, naming the holder",
+      "variables": {
+        "usrLockWaitSeconds": "3"
+      },
+      "outputContains": [
+        "STATUS=Skipped: another APT process held the package list lock for 3s (held by process ",
+        "(python3)); will check again next run"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Lock held, usrLockWaitSeconds=0: skipped at once",
+      "variables": {
+        "usrLockWaitSeconds": "0"
+      },
+      "outputContains": [
+        "STATUS=Skipped: another APT process held the package list lock for 0s (held by process "
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The lock is held for 5 seconds only",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh lock 5",
+      "outputContains": [
+        "package list lock held for 5s"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Lock released during the wait: the update then runs, OK",
+      "variables": {
+        "usrLockWaitSeconds": "30"
+      },
+      "outputContains": [
+        "STATUS=APT sources parse and package lists updated from 1 repository host(s)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrLockWaitSeconds abc is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrLockWaitSeconds": "abc"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrLockWaitSeconds must be a whole number of seconds from 0 to 600, got 'abc'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrLockWaitSeconds 601 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrLockWaitSeconds": "601"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrLockWaitSeconds must be a whole number of seconds from 0 to 600, got '601'"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No apt-get on the PATH: one result block, exit 0, nothing to check",
+      "script": "tests/no-apt.sh",
+      "outputContains": [
+        "exit status: 0.",
+        "STATUS=Not an APT-based system; nothing to check",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "TERM mid-run (apt-get hanging): one fallback result block at once, saying it was stopped by a signal; the job ends 143",
+      "script": "tests/kill.sh",
+      "outputContains": [
+        "exit status: 143.",
+        "result within 5 seconds of TERM",
+        "STATUS=Check failed before it could decide (stopped by a signal)",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ],
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "Second healthy run after every fixture: OK",
+      "outputContains": [
+        "STATUS=APT sources parse and package lists updated from 1 repository host(s)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Clean up: the runner's sources back, shims removed",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh restore",
+      "outputContains": [
+        "sources restored; shims left: 0; test sources left: 0"
+      ]
+    }
+  ]
+}

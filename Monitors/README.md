@@ -22,6 +22,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 | Component | Folder | Status |
 |---|---|---|
+| `APT - Package Lists Failing to Update [Lin]` | [`apt-package-lists-failing-to-update-lin`](apt-package-lists-failing-to-update-lin) | Not validated — written, not yet run for real |
 | `APT - Update Available for Package [Lin]` | [`apt-update-available-for-package-lin`](apt-update-available-for-package-lin) | Not validated — imported, unreviewed |
 | `Active Directory - Domain Trust Secure Channel [Win]` | [`active-directory-domain-trust-secure-channel-win`](active-directory-domain-trust-secure-channel-win) | Not validated — imported, unreviewed. **Cannot currently alert** |
 | `Connection Health - Ping Targets Not Responding [Lin]` | [`connection-health-ping-targets-not-responding-lin`](connection-health-ping-targets-not-responding-lin) | Not validated — written and reviewed, not yet run for real |
