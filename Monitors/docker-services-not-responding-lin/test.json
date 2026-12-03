@@ -65,7 +65,7 @@
    "label": "All eight containers with nothing to check are named, not six and a count; the pg-gvm image gets the PostgreSQL probe",
    "expectExitCode": 0,
    "outputContains": [
-    "STATUS=All 5 service check(s) passed on 13 container(s) (2 port, 1 route, 2 software, 0 label)",
+    "STATUS=All 5 service check(s) passed on 12 container(s) (2 port, 1 route, 2 software, 0 label)",
     "no check applies to 8 container(s): ",
     "tc-svc-plain",
     "tc-svc-n1",

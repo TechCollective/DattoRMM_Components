@@ -6,8 +6,8 @@ check from what Docker itself says about each container, so one monitor covers
 every Docker host without a list written per host.
 
 > **Status: Not Validated.** Version 2, written 2026-12-03 against our monitor
-> contract and security checklist, and exercised through its Tier 1
-> `test.json` in CI. Version 1 has run through a Datto agent on one internal
+> contract and security checklist; CI runs its Tier 1 `test.json` on every
+> pull request. Version 1 has run through a Datto agent on one internal
 > Docker host, against a real Traefik, PostgreSQL, Redis, InfluxDB and
 > Grafana, with every check passing. Not yet run against a real MySQL,
 > MariaDB or MongoDB, and version 2's changes (below) have not yet run
@@ -216,9 +216,8 @@ A healthy status reads like:
 
 The "no check applies" list is always the last thing in the status and names
 every such container; only the 900-character status limit cuts it short.
-Read it on the first run on each host: those
-containers are watched for being up, by the other two monitors, and for
-nothing else. Give one a `tc.check.*` label if it has something worth asking.
+Read it on the first run on each host: those containers are watched for
+being up, by the other two monitors, and for nothing else. Give one a `tc.check.*` label if it has something worth asking.
 
 An alert reads like:
 

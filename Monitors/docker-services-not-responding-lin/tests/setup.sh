@@ -12,8 +12,7 @@
 set -u
 BASE=python:3.12-alpine
 D=/var/tmp/tc-svc
-# shellcheck disable=SC2046  # the names are meant to split
-docker rm -f $(docker ps -aq --filter name=tc-svc-) >/dev/null 2>&1
+docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain tc-svc-deaf tc-svc-labels >/dev/null 2>&1
 rm -rf "$D"; mkdir -p "$D/pgbin" "$D/shim" || exit 1
 docker image inspect "$BASE" >/dev/null 2>&1 || docker pull -q "$BASE" >/dev/null || { echo "cannot get $BASE"; exit 1; }
 docker tag "$BASE" tc-test/traefik:1 && docker tag "$BASE" tc-test/postgres:1 && docker tag "$BASE" tc-test/pg-gvm:1 || exit 1
