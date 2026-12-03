@@ -247,7 +247,7 @@ From **Docker - Containers Differ From Expected [Lin]**:
 | `... stopped (name:x)` or `... missing (compose:p/s)` | An expected container is not running, or no longer exists | Start or redeploy it. If it was retired on purpose, **Remove** it from the list |
 | `Docker is stopped ...; its expected containers are not running` | `docker.service` is stopped on a host with expected containers | If that was on purpose, it clears when Docker starts. Otherwise `systemctl start docker` |
 | `N stopped container(s) will be removed by the prune (name:x from <date>)` | The prune has recorded a stopped container and will remove it on that date | To keep it: **Add** it to the list and start it. If it is stopped on purpose: **Add ignore** it (see [Run-once Compose helpers](#run-once-compose-helpers)). To let it go: do nothing |
-| `list NOT REVIEWED for N days` | Nobody has confirmed this host's list | Do step 4 above. While it is unreviewed, stopped or missing containers do not alert on their own |
+| `list NOT REVIEWED for N days` | Nobody has confirmed this host's list | Do step 5 above. While it is unreviewed, stopped or missing containers do not alert on their own |
 | `prune on this host is version N, older than M` | The host's installed prune is out of date | Run Configure Host Maintenance on the host again |
 | `unlisted (name:x)` | A container has been running for over 24 hours and is not on the list (a warning by default, not an alert) | If it belongs there, **Add** it; if it churns, **Add ignore**; otherwise find out where it came from |
 | `with unreadable Compose labels` | A container's Compose labels are not plain names, so it cannot be listed and is never pruned | Find out where it came from |
