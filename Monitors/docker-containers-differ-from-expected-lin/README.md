@@ -201,6 +201,14 @@ The two list files:
 | `/etc/tc-docker/expected-containers` | [`Docker - Configure Host Maintenance [Lin]`](../../Scripts/docker-configure-host-maintenance-lin/), once | [`Docker - Update Expected Containers [Lin]`](../../Scripts/docker-update-expected-containers-lin/) |
 | `/etc/tc-docker/ignore` | The same | The same |
 
+**The ignore file is read by more than this monitor.** Since its version 3,
+[`Docker - Services Not Responding [Lin]`](../docker-services-not-responding-lin/)
+leaves out every container whose key matches it. So a pattern there means
+"this container is not something we monitor on this host", not only "do not
+alert when it is stopped or unlisted". For a container that should be
+ignored here and still have its services checked, set that monitor's
+`usrUseIgnoreList` to `No` on the host.
+
 Each list entry is a key: `compose:<project>/<service>` for a Docker Compose
 service, `name:<container name>` for anything else. Compose services are
 matched by project and service, so a recreated or scaled service still

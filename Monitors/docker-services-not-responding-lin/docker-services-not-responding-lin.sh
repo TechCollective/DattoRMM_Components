@@ -8,9 +8,13 @@
 # (PostgreSQL, MySQL/MariaDB, Redis/Valkey, MongoDB, InfluxDB, Grafana).
 # tc.check.* labels on a container add, change or turn off its checks.
 #
+# A container whose key matches the host's ignore file, /etc/tc-docker/ignore,
+# is left out (usrUseIgnoreList). A container no check applies to is named in
+# the status for its first usrNoCheckNameDays days, then only counted.
+#
 # Changes on the host: one file, its own state,
 # /var/lib/tc-docker/service-checks.tsv (the directory is created root-only
-# when missing). It changes no container, image or daemon setting and never
+# when missing). It reads /etc/tc-docker/ignore. It changes no container, image or daemon setting and never
 # starts a stopped Docker. Its network calls go to this host's own containers
 # and to the local Traefik only. A software probe, and a tc.check.exec label,
 # runs one command inside the container with docker exec.
@@ -93,6 +97,9 @@ PROBE_WINDOW=55
 # between its runs is not consecutive.
 BASELINE_MAX_AGE=21600
 STATE_NAME="service-checks.tsv"
+# The first-seen time of a container with no check is dropped once the
+# container has not been seen for this long, as the Images monitor's cache is.
+SEEN_KEEP_DAYS=90
 
 die_cannot_run() { emit 1 "Check could not run: $1"; }
 
@@ -117,6 +124,8 @@ CHECK_PORTS="${usrCheckPorts:-yes}"
 CHECK_ROUTES="${usrCheckRoutes:-yes}"
 CHECK_SOFTWARE="${usrCheckSoftware:-yes}"
 EXCLUDE_PATTERN="${usrExclude:-}"
+USE_IGNORE="${usrUseIgnoreList:-yes}"
+NAME_DAYS="${usrNoCheckNameDays:-7}"
 
 CONSECUTIVE="${CONSECUTIVE//[[:space:]]/}"
 PROBE_TIMEOUT="${PROBE_TIMEOUT//[[:space:]]/}"
@@ -126,6 +135,11 @@ case "$PROBE_TIMEOUT" in ''|*[!0-9]*) die_cannot_run "usrProbeTimeout must be a 
     || die_cannot_run "usrConsecutive must be a whole number from 1 to 10, got '${usrConsecutive:-}'"
 [ "${#PROBE_TIMEOUT}" -le 3 ] && [ "$((10#$PROBE_TIMEOUT))" -ge 1 ] && [ "$((10#$PROBE_TIMEOUT))" -le 10 ] \
     || die_cannot_run "usrProbeTimeout must be a whole number of seconds from 1 to 10, got '${usrProbeTimeout:-}'"
+NAME_DAYS="${NAME_DAYS//[[:space:]]/}"
+case "$NAME_DAYS" in ''|*[!0-9]*) die_cannot_run "usrNoCheckNameDays must be a whole number of days from 0 to 365, got '${usrNoCheckNameDays:-}'" ;; esac
+[ "${#NAME_DAYS}" -le 4 ] && [ "$((10#$NAME_DAYS))" -le 365 ] \
+    || die_cannot_run "usrNoCheckNameDays must be a whole number of days from 0 to 365, got '${usrNoCheckNameDays:-}'"
+NAME_DAYS="$((10#$NAME_DAYS))"
 CONSECUTIVE="$((10#$CONSECUTIVE))"
 PROBE_TIMEOUT="$((10#$PROBE_TIMEOUT))"
 
@@ -140,6 +154,7 @@ yes_no() {  # variable name, value: prints yes or no, or refuses
 CHECK_PORTS="$(yes_no usrCheckPorts "$CHECK_PORTS")" || die_cannot_run "usrCheckPorts must be yes or no, got '${usrCheckPorts:-}'"
 CHECK_ROUTES="$(yes_no usrCheckRoutes "$CHECK_ROUTES")" || die_cannot_run "usrCheckRoutes must be yes or no, got '${usrCheckRoutes:-}'"
 CHECK_SOFTWARE="$(yes_no usrCheckSoftware "$CHECK_SOFTWARE")" || die_cannot_run "usrCheckSoftware must be yes or no, got '${usrCheckSoftware:-}'"
+USE_IGNORE="$(yes_no usrUseIgnoreList "$USE_IGNORE")" || die_cannot_run "usrUseIgnoreList must be yes or no, got '${usrUseIgnoreList:-}'"
 
 if [ -n "$EXCLUDE_PATTERN" ]; then
     printf 'x' | grep -Eq -- "$EXCLUDE_PATTERN" 2>/dev/null
@@ -259,7 +274,110 @@ case $? in
 esac
 
 # --------------------------------------------------------------------------
-# State file - how many runs in a row each check has failed
+# The host's lists - a container's key and the ignore file, as the other
+# Docker components work them out
+# --------------------------------------------------------------------------
+
+# >>> tc-docker shared: identical in every tc-docker component; change them together.
+TC_DIR="/etc/tc-docker"
+EXPECTED_FILE="$TC_DIR/expected-containers"
+IGNORE_FILE="$TC_DIR/ignore"
+# Written by "Docker - Update Expected Containers [Lin]" (Confirm reviewed). Until it
+# exists, the prune removes no containers and no images on this host.
+REVIEWED_FILE="$TC_DIR/reviewed"
+# shellcheck disable=SC2034  # not every component uses every name
+KEY_RE='^(name:[a-zA-Z0-9][a-zA-Z0-9_.-]*|compose:[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*)$'
+
+# One line per container, tab separated, every field non-empty:
+#   id  key  name  running  restart-policy  created  started  tc.keep(y/n)  transient(y/n)
+# key is compose:<project>/<service> for a Compose service, otherwise name:<name>.
+# Labels are untrusted (a container inherits them from its image), so they are
+# read JSON-encoded, one line each: a tab or newline in a label cannot add a
+# field or a row. A container whose Compose labels are set but are not plain
+# names gets the key unreadable:<first 12 characters of its id>, which matches
+# no list entry and never carries the label. A row with the wrong field count,
+# or an id that is not 64 hex characters, is dropped.
+# transient is y for Compose one-offs (compose run) and --rm containers.
+# Returns 1, printing nothing, when docker ps or docker inspect fails three
+# times (a container removed between the two is normal; the whole listing is
+# retried). Capture the output, rows="$(tc_containers)", and check the status:
+# a pipe or < <(...) hides it, and "Docker did not answer" is not "no containers".
+tc_containers() {
+    local try ids out
+    for try in 1 2 3; do
+        [ "$try" -gt 1 ] && sleep 1
+        ids="$("$DOCKER" ps -aq --no-trunc 2>/dev/null)" || continue
+        [ -n "$ids" ] || return 0
+        out="$(printf '%s\n' "$ids" | xargs "$DOCKER" inspect -f \
+'{{.Id}}{{"\t"}}{{.Name}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.project")}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.service")}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.oneoff")}}{{"\t"}}{{.HostConfig.AutoRemove}}{{"\t"}}{{.State.Running}}{{"\t"}}{{.HostConfig.RestartPolicy.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{.State.StartedAt}}{{"\t"}}{{range $k, $v := .Config.Labels}}{{if eq $k "tc.keep"}}y{{end}}{{end}}' 2>/dev/null)" || continue
+        printf '%s\n' "$out" | awk -F'\t' -v OFS='\t' '
+            function absent(v) { return v == "null" || v == "\"\"" }
+            function plain(v)  { return v ~ /^"[a-zA-Z0-9][a-zA-Z0-9_.-]*"$/ }
+            function unq(v)    { return substr(v, 2, length(v) - 2) }
+            NF != 11 || length($1) != 64 || $1 ~ /[^0-9a-f]/ { next }
+            $7 != "true" && $7 != "false" || $9 == "" || $10 == "" { next }
+            {
+                name = $2; sub(/^\//, "", name)
+                if (name !~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/) next
+                if (!(absent($3) || plain($3)) || !(absent($4) || plain($4))) key = "unreadable:" substr($1, 1, 12)
+                else if (plain($3) && plain($4)) key = "compose:" unq($3) "/" unq($4)
+                else key = "name:" name
+                print $1, key, name, $7, ($8 == "" ? "no" : $8), $9, $10, ($11 == "y" ? "y" : "n"), (($5 == "\"True\"" || $6 == "true") ? "y" : "n")
+            }'
+        return 0
+    done
+    return 1
+}
+
+# The entries of a list file: comments and blank lines dropped.
+tc_list() {
+    [ -r "$1" ] || return 0
+    sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1" | grep -v '^$'
+    return 0
+}
+
+# Succeeds if key $1 matches any pattern in the ignore file.
+tc_ignored() {
+    local p
+    while IFS= read -r p; do
+        printf '%s\n' "$1" | grep -qE -- "$p" 2>/dev/null && return 0
+    done < <(tc_list "$IGNORE_FILE")
+    return 1
+}
+# Succeeds once a person has confirmed this host's expected list.
+tc_reviewed() { [ -s "$REVIEWED_FILE" ]; }
+
+# The well-formed lines of pending-removal file $1 (the stopped containers
+# tc-docker-prune has recorded and will remove), tab separated:
+#   id  key  name  first-recorded
+# first-recorded is seconds since 1970, printed without leading zeros. Then,
+# when the file has any other line, one last line:
+#   BAD  n  line-numbers
+# n is how many lines are not well formed, line-numbers which ones (", "
+# between them). Comment lines (#) and blank lines are neither. The file is
+# untrusted: a line is well formed only when it is exactly four fields, a 64
+# hex character id, a key, a plain name and a number of at most 10 digits; an
+# id may appear on more than one line, and the caller decides which one counts.
+# Prints nothing when $1 is missing or is not a regular file (a symlink is not
+# one) that can be read.
+tc_pending_lines() {
+    { [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ]; } || return 0
+    awk -F'\t' -v OFS='\t' -v keyre="$KEY_RE" '
+        /^#/ || /^[ \t]*$/ { next }
+        NF == 4 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 ~ keyre && $3 ~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/ && $4 ~ /^[0-9]+$/ && length($4) <= 10 {
+            sub(/^0+/, "", $4); if ($4 == "") $4 = "0"
+            print; next
+        }
+        { bad++; where = where (bad > 1 ? ", " : "") NR }
+        END { if (bad) print "BAD", bad, where }' "$1"
+}
+# <<< tc-docker shared
+# The block is carried whole; this monitor has no use for the expected list.
+: "$EXPECTED_FILE"
+
+# --------------------------------------------------------------------------
+# State file - how many runs in a row each check has failed, and when each
+# container with no check was first seen
 # --------------------------------------------------------------------------
 
 # >>> tc-docker state: identical in the prune and in the Containers, Health, Images and Services monitors; change them together.
@@ -344,12 +462,20 @@ tc_state_read() {  # name
 
 NOW_EPOCH="$(date +%s)"
 
-declare -A PREV_STREAK=()
+declare -A PREV_STREAK=() SEEN_FIRST=() SEEN_LAST=()
 STATE_NOTE=""
 
-# Only well-formed lines are trusted: check key, streak, epoch.
+# Only well-formed lines are trusted. Two kinds, told apart by field count:
+#   check key, streak, epoch                    (all version 2 wrote)
+#   "seen", container key, first seen, last seen
 prev_epoch=0
 while IFS=$'\t' read -r s_key s_streak s_epoch s_extra; do
+    if [ "${s_key:-}" = seen ] && [ -n "${s_extra:-}" ]; then
+        [[ "${s_streak:-}" =~ $KEY_RE ]] && [[ "${s_epoch:-}" =~ ^[0-9]{1,12}$ ]] && [[ "$s_extra" =~ ^[0-9]{1,12}$ ]] || continue
+        [ -z "${SEEN_FIRST[$s_streak]+x}" ] || continue
+        SEEN_FIRST["$s_streak"]="$((10#$s_epoch))"; SEEN_LAST["$s_streak"]="$((10#$s_extra))"
+        continue
+    fi
     [ -z "${s_extra:-}" ] || continue
     [[ "${s_key:-}" =~ ^[A-Za-z0-9][A-Za-z0-9_.:/|-]{0,250}$ ]] || continue
     [[ "${s_streak:-}" =~ ^[0-9]{1,4}$ ]] && [[ "${s_epoch:-}" =~ ^[0-9]{1,12}$ ]] || continue
@@ -367,10 +493,18 @@ if [ "${#PREV_STREAK[@]}" -gt 0 ]; then
     fi
 fi
 
-# Saves the failure streaks. Returns 1, with the reason in TC_STATE_WHY, when
-# they could not be saved.
-save_state() {  # content
-    tc_state_write "$STATE_NAME" "$1"
+# Saves the failure streaks given, and the first-seen times of every container
+# seen in the last SEEN_KEEP_DAYS days. Returns 1, with the reason in
+# TC_STATE_WHY, when they could not be saved.
+save_state() {  # the streak lines
+    local k out="$1"
+    if [ "${#SEEN_FIRST[@]}" -gt 0 ]; then
+        for k in "${!SEEN_FIRST[@]}"; do
+            [ "$(( NOW_EPOCH - ${SEEN_LAST[$k]} ))" -le "$(( SEEN_KEEP_DAYS * 86400 ))" ] || continue
+            out="${out}seen"$'\t'"${k}"$'\t'"${SEEN_FIRST[$k]}"$'\t'"${SEEN_LAST[$k]}"$'\n'
+        done
+    fi
+    tc_state_write "$STATE_NAME" "$out"
 }
 
 # --------------------------------------------------------------------------
@@ -423,6 +557,29 @@ for _ in 1 2 3; do
 done
 [ "$inspect_ok" -eq 1 ] || die_cannot_run "Docker did not return its container list (docker inspect failed on three tries)"
 
+# Each container's key, worked out the way the other Docker components do.
+KEY_ROWS="$(bounded "$(declare -f tc_containers)"$'\n''DOCKER=$1; tc_containers' "$DOCKER")"
+case $? in
+    0) ;;
+    124|137) docker_hung "Listing the containers' keys (docker ps, docker inspect)" ;;
+    *) die_cannot_run "Docker did not return its container list (docker ps or docker inspect failed on three tries)" ;;
+esac
+declare -A C_KEY=()
+while IFS=$'\t' read -r k_id k_key _; do
+    [ -n "$k_id" ] && C_KEY["$k_id"]="$k_key"
+done <<< "$KEY_ROWS"
+
+# The ignore file is read only when it is a regular file (not a symlink) owned
+# by root. Otherwise the run carries on without it and the status says so.
+IGNORE_ON=0; IGNORE_NOTE=""
+if [ "$USE_IGNORE" = yes ] && { [ -e "$IGNORE_FILE" ] || [ -L "$IGNORE_FILE" ]; }; then
+    if [ -f "$IGNORE_FILE" ] && [ ! -L "$IGNORE_FILE" ] && [ "$(stat -c %u -- "$IGNORE_FILE" 2>/dev/null)" = "0" ]; then
+        IGNORE_ON=1
+    else
+        IGNORE_NOTE="; $IGNORE_FILE not read (it is not a regular file owned by root), so no container is left out by it"
+    fi
+fi
+
 # Decodes and checks every value; a value that is not plain is dropped.
 FACTS="$(printf '%s\n' "$INSPECT_RAW" | awk -F '\t' '
     function dec(s,   t) {
@@ -471,6 +628,7 @@ declare -A C_NAME=() C_IMG=() C_NET=() C_IP=() C_PORTS=() C_PUB=() C_HOSTS=() C_
 declare -A C_SKIP=() C_OFF_PORTS=() C_OFF_ROUTES=() C_OFF_SOFTWARE=() C_L_HTTP=() C_L_TCP=() C_L_EXEC=()
 BAD_LABELS=""
 excluded_count=0
+ignored_count=0
 skipped_count=0
 
 note_bad_label() {  # container name, label key
@@ -494,6 +652,11 @@ while IFS=$'\t' read -r f_type f_id f_a f_b f_c; do
     case "$f_type" in
         C)  if [ -n "$EXCLUDE_PATTERN" ] && printf '%s' "$f_a" | grep -Eq -- "$EXCLUDE_PATTERN" 2>/dev/null; then
                 excluded_count=$((excluded_count + 1))
+                continue
+            fi
+            # An unreadable key is matched against nothing, as in the Containers monitor.
+            if [ "$IGNORE_ON" -eq 1 ] && [[ "${C_KEY[$f_id]:-}" =~ $KEY_RE ]] && tc_ignored "${C_KEY[$f_id]}"; then
+                ignored_count=$((ignored_count + 1))
                 continue
             fi
             ORDER+=("$f_id")
@@ -773,12 +936,30 @@ while [ "$i" -lt "$total" ]; do
     i=$((i + 1))
 done
 
+# The containers no check applies to. One is new, and named in the status, for
+# NAME_DAYS days after its key was first seen (a recreated container keeps its
+# key). One whose key is not plain is always new.
+NOCHECK=(); NOCHECK_NEW=()
+for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
+    [ -z "${HAS_CHECK[$c_id]:-}" ] || continue
+    NOCHECK+=("${C_NAME[$c_id]}")
+    c_key="${C_KEY[$c_id]:-}"
+    if [[ "$c_key" =~ $KEY_RE ]]; then
+        [ -n "${SEEN_FIRST[$c_key]:-}" ] || SEEN_FIRST["$c_key"]="$NOW_EPOCH"
+        SEEN_LAST["$c_key"]="$NOW_EPOCH"
+        [ "$(( NOW_EPOCH - ${SEEN_FIRST[$c_key]} ))" -lt "$(( NAME_DAYS * 86400 ))" ] || continue
+    fi
+    NOCHECK_NEW+=("${C_NAME[$c_id]}")
+done
+
 # Without saved state a failure could never be seen twice in a row, so every
-# failure counts at once.
+# failure counts at once; and no container could ever stop being new, so they
+# are all named, as with usrNoCheckNameDays 0.
 NEED="$CONSECUTIVE"
 if ! save_state "$NEW_STATE"; then
     STATE_NOTE="${STATE_NOTE}; state not saved ($TC_STATE_WHY), so a failing check alerts on its first run"
-    NEED=1
+    [ "$NAME_DAYS" -gt 0 ] && STATE_NOTE="${STATE_NOTE} and every container with no check is named"
+    NEED=1; NAME_DAYS=0
 fi
 
 # --------------------------------------------------------------------------
@@ -809,11 +990,6 @@ while [ "$j" -lt "${#FAIL_IDX[@]}" ]; do
     j=$((j + 1))
 done
 
-NOCHECK=()
-for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
-    [ -n "${HAS_CHECK[$c_id]:-}" ] || NOCHECK+=("${C_NAME[$c_id]}")
-done
-
 NOTES=""
 [ "$deferred" -gt 0 ] && NOTES="${NOTES}; $deferred check(s) not reached inside $PROBE_WINDOW seconds, left for the next run"
 [ -n "$UNAVAILABLE" ] && NOTES="${NOTES}; could not be made, its tool is not in the container: $UNAVAILABLE"
@@ -821,13 +997,26 @@ NOTES=""
 [ "$routes_no_curl" -gt 0 ] && NOTES="${NOTES}; $routes_no_curl HTTP check(s) not made, curl is not installed on this host"
 [ "$ports_no_address" -gt 0 ] && NOTES="${NOTES}; $ports_no_address published port(s) not checked, the container has no address of its own"
 [ -n "$BAD_LABELS" ] && NOTES="${NOTES}; label not understood and ignored: $BAD_LABELS"
-[ "$((excluded_count + skipped_count))" -gt 0 ] && NOTES="${NOTES}; $((excluded_count + skipped_count)) container(s) left out by usrExclude or tc.check.skip"
-NOTES="${NOTES}${STATE_NOTE}"
-# Last, and every name: a healthy run prints no diagnostic, so this is the only
-# place the list shows. If it is long, the status limit cuts it, not the notes above.
+left_out=$((excluded_count + ignored_count + skipped_count))
+if [ "$left_out" -gt 0 ]; then
+    left_how=""
+    [ "$excluded_count" -gt 0 ] && left_how="$excluded_count by usrExclude"
+    [ "$ignored_count" -gt 0 ] && left_how="${left_how:+$left_how, }$ignored_count by the host's ignore list"
+    [ "$skipped_count" -gt 0 ] && left_how="${left_how:+$left_how, }$skipped_count by tc.check.skip"
+    NOTES="${NOTES}; $left_out container(s) left out ($left_how)"
+fi
+NOTES="${NOTES}${IGNORE_NOTE}${STATE_NOTE}"
+# Last: a healthy run prints no diagnostic, so this is the only place the names
+# show. If the list is long, the status limit cuts it, not the notes above.
 if [ "${#NOCHECK[@]}" -gt 0 ]; then
-    nocheck_list="$(printf '; %s' "${NOCHECK[@]}")"
-    NOTES="${NOTES}; no check applies to ${#NOCHECK[@]} container(s): ${nocheck_list#; }"
+    NOTES="${NOTES}; no check applies to ${#NOCHECK[@]} container(s)"
+    if [ "$NAME_DAYS" -eq 0 ]; then
+        nocheck_list="$(printf '; %s' "${NOCHECK[@]}")"
+        NOTES="${NOTES}: ${nocheck_list#; }"
+    elif [ "${#NOCHECK_NEW[@]}" -gt 0 ]; then
+        nocheck_list="$(printf '; %s' "${NOCHECK_NEW[@]}")"
+        NOTES="${NOTES} (${#NOCHECK_NEW[@]} new: ${nocheck_list#; })"
+    fi
 fi
 
 COUNTS="$n_port port, $n_route route, $n_software software, $n_label label"
