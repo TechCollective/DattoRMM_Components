@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fixtures for the test: one small base image, tagged under two more names so
-# that the monitor's image-name rules see a "traefik" and a "postgres", and
+# Fixtures for the test: one small base image, tagged under three more names so
+# that the monitor's image-name rules see a "traefik", a "postgres" and a
+# "pg-gvm" (used by a later step), and
 # four running containers:
 #   tc-svc-web      answers on port 80 (published), with a Traefik router label
 #   tc-svc-traefik  image named traefik, port 80 published: answers every
@@ -14,7 +15,7 @@ D=/var/tmp/tc-svc
 docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain tc-svc-deaf tc-svc-labels >/dev/null 2>&1
 rm -rf "$D"; mkdir -p "$D/pgbin" "$D/shim" || exit 1
 docker image inspect "$BASE" >/dev/null 2>&1 || docker pull -q "$BASE" >/dev/null || { echo "cannot get $BASE"; exit 1; }
-docker tag "$BASE" tc-test/traefik:1 && docker tag "$BASE" tc-test/postgres:1 || exit 1
+docker tag "$BASE" tc-test/traefik:1 && docker tag "$BASE" tc-test/postgres:1 && docker tag "$BASE" tc-test/pg-gvm:1 || exit 1
 cat > "$D/server.py" <<'PY'
 import http.server
 class H(http.server.BaseHTTPRequestHandler):

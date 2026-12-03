@@ -2,7 +2,7 @@
  "platforms": [
   "linux"
  ],
- "description": "On a runner with Docker. Four fixture containers from one small image: a web server with a published port and a Traefik router label, a stand-in Traefik (an image named traefik that answers every hostname, and 502 for one), a stand-in PostgreSQL (an image named postgres with a pg_isready the test controls) and a container with nothing to check. Proves: every check is found from what Docker says and passes; a published port nothing listens on fails although Docker's forwarder accepts a connection on the host port; a failure is named on its first run and alerts on the second (usrConsecutive), and at once when the state cannot be saved; usrExclude, the three usrCheck switches and the tc.check.* labels (skip, tcp, http, exec, and ones not understood) do what the README says; a route answering 502 fails and a PathPrefix gives its path; a failing software probe alerts, and one whose tool is missing never does; without a Traefik container routes are not checked and the status says so; bad input is refused; TERM mid-run gives one fallback result block.",
+ "description": "On a runner with Docker. Four fixture containers from one small image: a web server with a published port and a Traefik router label, a stand-in Traefik (an image named traefik that answers every hostname, and 502 for one), a stand-in PostgreSQL (an image named postgres with a pg_isready the test controls) and a container with nothing to check. Proves: every check is found from what Docker says and passes; a published port nothing listens on fails although Docker's forwarder accepts a connection on the host port; a failure is named on its first run and alerts on the second (usrConsecutive), and at once when the state cannot be saved; more than six containers with nothing to check are all named, and an image named pg-gvm gets the PostgreSQL probe; the no-check list comes after the other notes; usrExclude, the three usrCheck switches and the tc.check.* labels (skip, tcp, http, exec, and ones not understood) do what the README says; a route answering 502 fails and a PathPrefix gives its path; a failing software probe alerts, and one whose tool is missing never does; without a Traefik container routes are not checked and the status says so; bad input is refused; TERM mid-run gives one fallback result block.",
  "variables": {},
  "steps": [
   {
@@ -50,6 +50,48 @@
     "unbound variable",
     "Diagnostic"
    ]
+  },
+  {
+   "type": "command",
+   "label": "Seven more containers with nothing to check, and one whose image is named pg-gvm with the stand-in pg_isready",
+   "outputContains": [
+    "started 8"
+   ],
+   "timeoutSeconds": 120,
+   "run": "for n in tc-svc-n1 tc-svc-n2 tc-svc-n3 tc-svc-n4 tc-svc-n5 tc-svc-n6 tc-svc-n7; do docker run -d --name $n python:3.12-alpine sleep 3600 >/dev/null || exit 1; done; docker run -d --name tc-svc-gvm -v /var/tmp/tc-svc/pgbin:/usr/local/sbin:ro tc-test/pg-gvm:1 sleep 3600 >/dev/null || exit 1; echo \"started $(docker ps -q --filter name=tc-svc-n --filter name=tc-svc-gvm | wc -l)\""
+  },
+  {
+   "type": "runComponent",
+   "label": "All eight containers with nothing to check are named, not six and a count; the pg-gvm image gets the PostgreSQL probe",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 5 service check(s) passed on 12 container(s) (2 port, 1 route, 2 software, 0 label)",
+    "no check applies to 8 container(s): ",
+    "tc-svc-plain",
+    "tc-svc-n1",
+    "tc-svc-n2",
+    "tc-svc-n3",
+    "tc-svc-n4",
+    "tc-svc-n5",
+    "tc-svc-n6",
+    "tc-svc-n7"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "Diagnostic",
+    " more",
+    "tc-svc-gvm"
+   ]
+  },
+  {
+   "type": "command",
+   "label": "Remove those eight",
+   "outputContains": [
+    "removed"
+   ],
+   "timeoutSeconds": 120,
+   "run": "docker rm -f tc-svc-n1 tc-svc-n2 tc-svc-n3 tc-svc-n4 tc-svc-n5 tc-svc-n6 tc-svc-n7 tc-svc-gvm >/dev/null && echo removed"
   },
   {
    "type": "command",
@@ -157,11 +199,11 @@
   },
   {
    "type": "runComponent",
-   "label": "State cannot be saved: the first failure alerts, and the status says why",
+   "label": "State cannot be saved: the first failure alerts, and the status says why; the no-check list still comes last",
    "expectExitCode": 1,
    "outputContains": [
     "tc-svc-deaf port 80",
-    "state not saved (/var/lib/tc-docker is not a directory), so a failing check alerts on its first run"
+    "state not saved (/var/lib/tc-docker is not a directory), so a failing check alerts on its first run; no check applies to 1 container(s): tc-svc-plain"
    ],
    "outputNotContains": [
     "stopped unexpectedly",
@@ -411,7 +453,7 @@
     "removed"
    ],
    "timeoutSeconds": 120,
-   "run": "docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain >/dev/null 2>&1; docker rmi tc-test/traefik:1 tc-test/postgres:1 >/dev/null 2>&1; rm -rf /var/tmp/tc-svc; echo removed"
+   "run": "docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain >/dev/null 2>&1; docker rmi tc-test/traefik:1 tc-test/postgres:1 tc-test/pg-gvm:1 >/dev/null 2>&1; rm -rf /var/tmp/tc-svc; echo removed"
   }
  ]
 }

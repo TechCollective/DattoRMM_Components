@@ -5,14 +5,19 @@ is running but the service in it has stopped answering. It works out what to
 check from what Docker itself says about each container, so one monitor covers
 every Docker host without a list written per host.
 
-> **Status: Not Validated.** Version 1, written 2026-12-02 against our monitor
-> contract and security checklist. Exercised through its Tier 1 `test.json`
-> against a live Docker 29 daemon in a sandbox with no systemd, with a
-> stand-in for the test's base image (the sandbox cannot pull from a
-> registry); CI runs the same steps with the real image. Not yet run through
-> a Datto agent, and not yet run against a real Traefik, PostgreSQL, MySQL,
-> Redis, MongoDB, InfluxDB or Grafana. Follow the [test order](#test-order)
-> before widening it.
+> **Status: Not Validated.** Version 2, written 2026-12-03 against our monitor
+> contract and security checklist; CI runs its Tier 1 `test.json` on every
+> pull request. Version 1 has run through a Datto agent on one internal
+> Docker host, against a real Traefik, PostgreSQL, Redis, InfluxDB and
+> Grafana, with every check passing. Not yet run against a real MySQL,
+> MariaDB or MongoDB, and version 2's changes (below) have not yet run
+> through a Datto agent. Follow the [test order](#test-order) before
+> widening it.
+>
+> **Version 2:** the status names every container no check applies to, where
+> version 1 named six and counted the rest, and that list now comes last; the
+> image name `pg-gvm` (the Greenbone Community Edition database) is
+> recognised as PostgreSQL.
 
 ## What it does
 
@@ -36,7 +41,7 @@ in `registry.example.com/library/postgres:16`):
 
 | Image name | Probe | Where it runs |
 |---|---|---|
-| `postgres`, `postgresql`, `postgis`, `timescaledb`, `pgvector` | `pg_isready -q` | Inside the container |
+| `postgres`, `postgresql`, `postgis`, `timescaledb`, `pgvector`, `pg-gvm` | `pg_isready -q` | Inside the container |
 | `mysql`, `mariadb`, `percona`, `percona-server` | `mariadb-admin ping` or `mysqladmin ping` | Inside the container |
 | `redis`, `valkey`, `keydb` | `redis-cli ping` (or `valkey-cli`, `keydb-cli`); `PONG` or a password prompt both pass | Inside the container |
 | `mongo`, `mongodb`, `mongodb-community-server` | `mongosh` (or `mongo`) `ping` | Inside the container |
@@ -193,7 +198,7 @@ naming the variable and the value.
 | Every check passed | **Exit 0**, with the number of each kind |
 | A check failing for fewer runs than `usrConsecutive` | **Exit 0**, the check and what it saw named in the status |
 | A check failing for `usrConsecutive` runs in a row | **Exit 1**, with a diagnostic line per failing check |
-| A container no check applies to | Named in the status. Never an alert |
+| A container no check applies to | Named in the status, every one, at the end. Never an alert |
 | A software probe whose tool is not in the container | Named in the status. Never an alert |
 | A `tc.check.exec` command that cannot be run | A failure, like any other exit but 0 |
 | A check not reached inside 55 seconds | Counted in the status, left for the next run |
@@ -209,9 +214,10 @@ A healthy status reads like:
 
     STATUS=All 9 service check(s) passed on 12 container(s) (4 port, 3 route, 2 software, 0 label); no check applies to 3 container(s): worker; cron; backup
 
-Read the "no check applies" list on the first run on each host: those
-containers are watched for being up, by the other two monitors, and for
-nothing else. Give one a `tc.check.*` label if it has something worth asking.
+The "no check applies" list is always the last thing in the status and names
+every such container; only the 900-character status limit cuts it short.
+Read it on the first run on each host: those containers are watched for
+being up, by the other two monitors, and for nothing else. Give one a `tc.check.*` label if it has something worth asking.
 
 An alert reads like:
 
