@@ -679,7 +679,7 @@ for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
     # Software recognised by the last part of the image name.
     if [ "$CHECK_SOFTWARE" = yes ] && [ -z "${C_OFF_SOFTWARE[$c_id]:-}" ]; then
         case "${C_IMG[$c_id]}" in
-            postgres|postgresql|postgis|timescaledb|pgvector)
+            postgres|postgresql|postgis|timescaledb|pgvector|pg-gvm)
                 add_check "$c_id" software exec "PostgreSQL (pg_isready)" "$c_id" 'pg_isready -q' known ;;
             mysql|mariadb|percona|percona-server)
                 add_check "$c_id" software exec "MySQL/MariaDB (ping)" "$c_id" \
@@ -815,7 +815,6 @@ for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
 done
 
 NOTES=""
-[ "${#NOCHECK[@]}" -gt 0 ] && NOTES="${NOTES}; no check applies to ${#NOCHECK[@]} container(s): $(join_some "${NOCHECK[@]}")"
 [ "$deferred" -gt 0 ] && NOTES="${NOTES}; $deferred check(s) not reached inside $PROBE_WINDOW seconds, left for the next run"
 [ -n "$UNAVAILABLE" ] && NOTES="${NOTES}; could not be made, its tool is not in the container: $UNAVAILABLE"
 [ "$routes_no_entry" -gt 0 ] && NOTES="${NOTES}; $routes_no_entry route(s) not checked, no running Traefik container with a published port 443 or 80 was found"
@@ -824,6 +823,12 @@ NOTES=""
 [ -n "$BAD_LABELS" ] && NOTES="${NOTES}; label not understood and ignored: $BAD_LABELS"
 [ "$((excluded_count + skipped_count))" -gt 0 ] && NOTES="${NOTES}; $((excluded_count + skipped_count)) container(s) left out by usrExclude or tc.check.skip"
 NOTES="${NOTES}${STATE_NOTE}"
+# Last, and every name: a healthy run prints no diagnostic, so this is the only
+# place the list shows. If it is long, the status limit cuts it, not the notes above.
+if [ "${#NOCHECK[@]}" -gt 0 ]; then
+    nocheck_list="$(printf '; %s' "${NOCHECK[@]}")"
+    NOTES="${NOTES}; no check applies to ${#NOCHECK[@]} container(s): ${nocheck_list#; }"
+fi
 
 COUNTS="$n_port port, $n_route route, $n_software software, $n_label label"
 
