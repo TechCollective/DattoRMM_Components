@@ -14,10 +14,11 @@
 #
 # Changes on the host: one file, its own state,
 # /var/lib/tc-docker/service-checks.tsv (the directory is created root-only
-# when missing). It reads /etc/tc-docker/ignore. It changes no container, image or daemon setting and never
-# starts a stopped Docker. Its network calls go to this host's own containers
-# and to the local Traefik only. A software probe, and a tc.check.exec label,
-# runs one command inside the container with docker exec.
+# when missing). It reads /etc/tc-docker/ignore. It changes no container,
+# image or daemon setting and never starts a stopped Docker. Its network calls
+# go to this host's own containers and to the local Traefik only. A software
+# probe, and a tc.check.exec label, runs one command inside the container with
+# docker exec.
 #
 # Result: exit 0 healthy, exit 1 alert; one result block on every way out.
 #   1  a check failed on usrConsecutive runs in a row; Docker installed but
@@ -558,11 +559,15 @@ done
 [ "$inspect_ok" -eq 1 ] || die_cannot_run "Docker did not return its container list (docker inspect failed on three tries)"
 
 # Each container's key, worked out the way the other Docker components do.
+# Without the keys the checks are still made: no container matches the ignore
+# file, and every container with no check is new.
+KEY_NOTE=""
 KEY_ROWS="$(bounded "$(declare -f tc_containers)"$'\n''DOCKER=$1; tc_containers' "$DOCKER")"
 case $? in
     0) ;;
     124|137) docker_hung "Listing the containers' keys (docker ps, docker inspect)" ;;
-    *) die_cannot_run "Docker did not return its container list (docker ps or docker inspect failed on three tries)" ;;
+    *)  KEY_ROWS=""
+        KEY_NOTE="; the containers' keys could not be listed, so none is left out by the host's ignore list and every one with no check is named" ;;
 esac
 declare -A C_KEY=()
 while IFS=$'\t' read -r k_id k_key _; do
@@ -1005,7 +1010,7 @@ if [ "$left_out" -gt 0 ]; then
     [ "$skipped_count" -gt 0 ] && left_how="${left_how:+$left_how, }$skipped_count by tc.check.skip"
     NOTES="${NOTES}; $left_out container(s) left out ($left_how)"
 fi
-NOTES="${NOTES}${IGNORE_NOTE}${STATE_NOTE}"
+NOTES="${NOTES}${KEY_NOTE}${IGNORE_NOTE}${STATE_NOTE}"
 # Last: a healthy run prints no diagnostic, so this is the only place the names
 # show. If the list is long, the status limit cuts it, not the notes above.
 if [ "${#NOCHECK[@]}" -gt 0 ]; then

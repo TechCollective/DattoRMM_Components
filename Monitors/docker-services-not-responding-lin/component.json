@@ -88,7 +88,7 @@
       "name": "usrUseIgnoreList",
       "type": "map",
       "direction": "false",
-      "description": "Leave out every container whose key matches the host's ignore file, /etc/tc-docker/ignore. No checks them although the Containers monitor ignores them.",
+      "description": "Yes: a container whose key matches the host's ignore file, /etc/tc-docker/ignore, is not checked. No: the file is not read.",
       "defaultVal": "Yes",
       "options": [
         {
@@ -105,7 +105,7 @@
       "name": "usrNoCheckNameDays",
       "type": "string",
       "direction": "false",
-      "description": "Days a container no check applies to is named in the status after it is first seen; then it is only counted. 0-365. 0 names every one on every run.",
+      "description": "A container with no check is named in the status for this many days after it is first seen, then only counted. 0-365. 0 always names them all.",
       "defaultVal": "7"
     }
   ]

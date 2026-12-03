@@ -33,7 +33,8 @@ every Docker host without a list written per host.
 ## What it does
 
 Each run lists the running containers (`docker ps` and `docker inspect`,
-twice each: once for what to check, once for each container's key) and makes every check that applies to each:
+twice each: once for what to check, once for each container's key) and makes
+every check that applies to each:
 
 | Check | Applies when | How it is made | Fails on |
 |---|---|---|---|
@@ -274,7 +275,7 @@ naming the variable and the value.
 | A container no check applies to | Counted at the end of the status, and named for its first `usrNoCheckNameDays` days. Never an alert |
 | A container whose key matches the ignore file, `usrExclude`, or labelled `tc.check.skip` | Not checked, not named; counted in the status with the mechanism |
 | The ignore file is a symlink, not a regular file, or not owned by root | Not read; the check still runs and the status says `/etc/tc-docker/ignore not read (...)`. Never an alert |
-| Listing the containers' keys fails on three tries | **Exit 1**: "Docker did not return its container list" |
+| Listing the containers' keys fails on three tries | The checks are still made; no container is left out by the ignore list, every container no check applies to is named, and the status says so. Never an alert |
 | A software probe whose tool is not in the container | Named in the status. Never an alert |
 | A `tc.check.exec` command that cannot be run | A failure, like any other exit but 0 |
 | A check not reached inside 55 seconds | Counted in the status, left for the next run |
