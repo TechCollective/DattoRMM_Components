@@ -103,43 +103,104 @@ once and leave the old folder alone, so you can delete it by hand later.
 - **Monitors always say something.** Every run prints exactly one result
   block, and an unexpected failure still produces an alert with text in it.
 
-## Setting up a host
+## Setting it up in Datto RMM
 
-Follow this order the first time a Docker host is brought under management.
-Test on one internal host first, then one client device, then wider.
+The fleet setup is one device filter, one weekly job and one monitoring
+policy, plus a one-time review on each host. Roll it out to one internal
+Docker host first, then one client device, then everyone.
 
-### 1. Configure Host Maintenance, in Report mode
+### 1. Put the components in Datto
 
-Run **Docker - Configure Host Maintenance [Lin]** with `usrMode` = `Report`.
-It changes nothing and prints the expected list it would create. Read it: it
-should be the containers that belong on this host.
+Create or update all six components from this repo; each README's
+*Installing it in Datto* section has the name, category, description, timeout
+and input variables. Record the UID Datto assigns to each one, by pull request
+(see [`tools/README.md`](../tools/README.md)).
 
-### 2. Configure Host Maintenance, in Apply mode
+The Health monitor replaces the old `Docker Monitor [LIN]`. Untarget the old
+one when the new one goes live; do not run both.
 
-Run it again with `usrMode` = `Apply`. It:
+### 2. Device filter: All Linux Docker
 
-- creates `/etc/tc-docker/expected-containers` from **every container present
-  now, running or stopped**, marked **not reviewed**;
-- installs the weekly prune (default schedule Sunday 04:00 local time, plus up
-  to 30 minutes' random delay per host).
+Create a device filter named **All Linux Docker** with three criteria, all of
+which must match:
 
-Until step 4 the prune deletes no containers or images on this host.
+| Field | Condition | Value |
+|---|---|---|
+| Software Package | contains | `docker` |
+| Operating System | contains | `Linux` |
+| Device Type | contains | `server` |
 
-### 3. Configure Daemon Limits (optional, recommended)
+The job and the policy below both target this filter. When you first create
+it, compare its device list with the Docker hosts you know of:
 
-Run **Docker - Configure Daemon Limits [Lin]**, `Report` first, then `Apply`.
-It adds log rotation (10 MB × 3 files per container by default) and
-build-cache limits, but only where they are missing; it never changes a value
-someone already set. The changes take effect at Docker's next restart or the
-host's next reboot. Log rotation only applies to containers created after
-that.
+- Docker is found through the device's software audit (packages such as
+  `docker-ce` or `docker.io`). A host whose Docker was installed some other
+  way, or whose audit is out of date, is missed.
+- A Linux machine that Datto classes as a desktop or laptop is left out by
+  the device type criterion, even if it runs Docker.
 
-Suggested post-condition on the job: warn on `RESTART PENDING`, fail on
-`DAEMON WILL NOT START`.
+Every component is also safe on a host the filter catches by mistake: with no
+Docker daemon they exit 0 and change nothing.
 
-### 4. Review the list
+### 3. Weekly job: Docker host maintenance
 
-Run **Docker - Update Expected Containers [Lin]**:
+Create a job that targets **All Linux Docker**, runs **weekly**, and runs these
+two components in this order:
+
+| Order | Component | Variables |
+|---|---|---|
+| 1 | [Docker - Configure Host Maintenance [Lin]](../Scripts/docker-configure-host-maintenance-lin/) | Defaults (`usrMode` Apply, prune Sunday 04:00 host time, 168 hours old, 144 hours' grace, Prune now No) |
+| 2 | [Docker - Configure Daemon Limits [Lin]](../Scripts/docker-configure-daemon-limits-lin/) | Defaults (`usrMode` Apply, 10 MB × 3 log files per container, build cache 100 GB max and 20 GB reserved) |
+
+Suggested post-condition on Daemon Limits: warn when the output contains
+`RESTART PENDING`, fail when it contains `DAEMON WILL NOT START`.
+
+Running it every week is safe, and it is what keeps the fleet in step:
+
+- **A new Docker host is set up automatically.** The first run creates its
+  expected list (not reviewed, so nothing is deleted yet) and installs the
+  prune.
+- **An updated prune reaches every host within a week**, because Host
+  Maintenance replaces the installed prune whenever it differs.
+- **Nothing is redone.** Host Maintenance never rewrites a list that exists,
+  and Daemon Limits only adds settings that are missing and never changes one
+  someone set.
+- **Docker is never started or restarted.** A `daemon.json` change waits for
+  Docker's next restart or a reboot (`RESTART PENDING`).
+
+The first time, run the job by hand on one internal host with `usrMode` =
+`Report` on both components. That changes nothing and prints the list Host
+Maintenance would create and what Daemon Limits would add. Read it, then let
+the weekly job run in Apply mode.
+
+### 4. Monitoring policy: Docker Policy
+
+Create a monitoring policy named **Docker Policy**, targeting **All Linux
+Docker**, with these three component monitors, all with their default
+variables:
+
+| Monitor | Runs every | Notes |
+|---|---|---|
+| [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | 5 minutes | A CPU or memory breach alerts after 2 runs in a row (about 10 minutes); unhealthy, restart-looping, out-of-memory and crashed containers alert on the first run that sees them |
+| [Docker - Containers Differ From Expected [Lin]](../Monitors/docker-containers-differ-from-expected-lin/) | 30 minutes | Needs the expected list the weekly job creates |
+| [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | 5 minutes | Registry answers are cached for 12 hours, so a short interval does not add registry traffic. Needs the `docker-buildx-plugin` package on the host |
+
+All three have a 120-second timeout.
+
+**Run the weekly job once before turning the policy on**, or turn it on with
+the Containers Differ From Expected monitor's `usrStalePruneAction` set to
+`Warn` for the first week. That monitor alerts on a host whose installed prune
+is older than it accepts, which is every host the job has not reached yet.
+
+### 5. Review each host's list, once
+
+The weekly job creates each host's list **not reviewed**, and until someone
+reviews it the prune deletes no containers or images on that host. The
+Containers Differ From Expected monitor names an unreviewed list in its status
+and alerts once it has waited 14 days.
+
+To review, run **Docker - Update Expected Containers [Lin]** as a quick job on
+the host:
 
 1. `usrAction` = **Show**. It lists the expected containers and compares them
    with what is on the host.
@@ -150,18 +211,10 @@ Run **Docker - Update Expected Containers [Lin]**:
 4. **Confirm reviewed**, with `usrItems` set to your name and the ticket
    number.
 
-From now on the prune may remove stopped, unprotected containers (after the
-wait) and old untagged images on this host.
-
-### 5. Turn on the monitors
-
-| Monitor | Suggested interval | Notes |
-|---|---|---|
-| Containers Differ From Expected | 15 to 60 minutes | Needs the expected list from step 2 |
-| Health and Resource Usage | 15 minutes | Replaces the old `Docker Monitor [LIN]`. **Do not run both.** |
-| Images monitor | 15 minutes or more | Needs the `docker-buildx-plugin` package on the host. Results are cached for 12 hours, so the interval does not change registry load much |
-
-All three use a 120-second timeout in Datto.
+From then on the prune may remove stopped, unprotected containers (after the
+wait) and old untagged images on that host. After the review, Update Expected
+Containers is only needed when something changes: see
+[Changing things later](#changing-things-later).
 
 ## What to expect day to day
 
@@ -194,7 +247,7 @@ From **Docker - Containers Differ From Expected [Lin]**:
 | `... stopped (name:x)` or `... missing (compose:p/s)` | An expected container is not running, or no longer exists | Start or redeploy it. If it was retired on purpose, **Remove** it from the list |
 | `Docker is stopped ...; its expected containers are not running` | `docker.service` is stopped on a host with expected containers | If that was on purpose, it clears when Docker starts. Otherwise `systemctl start docker` |
 | `N stopped container(s) will be removed by the prune (name:x from <date>)` | The prune has recorded a stopped container and will remove it on that date | To keep it: **Add** it to the list and start it. If it is stopped on purpose: **Add ignore** it (see [Run-once Compose helpers](#run-once-compose-helpers)). To let it go: do nothing |
-| `list NOT REVIEWED for N days` | Nobody has confirmed this host's list | Do step 4 above. While it is unreviewed, stopped or missing containers do not alert on their own |
+| `list NOT REVIEWED for N days` | Nobody has confirmed this host's list | Do step 5 above. While it is unreviewed, stopped or missing containers do not alert on their own |
 | `prune on this host is version N, older than M` | The host's installed prune is out of date | Run Configure Host Maintenance on the host again |
 | `unlisted (name:x)` | A container has been running for over 24 hours and is not on the list (a warning by default, not an alert) | If it belongs there, **Add** it; if it churns, **Add ignore**; otherwise find out where it came from |
 | `with unreadable Compose labels` | A container's Compose labels are not plain names, so it cannot be listed and is never pruned | Find out where it came from |
@@ -249,10 +302,10 @@ behind your back.
 | A container or Compose service was retired | Update Expected Containers, **Remove** |
 | A host was rebuilt and what runs now is right | Update Expected Containers, **Show**, then **Accept current** |
 | A CI or test host keeps reporting short-lived containers | Update Expected Containers, **Add ignore** |
-| You want a different prune schedule, age or grace period | Configure Host Maintenance with new `usrPruneSchedule`, `usrPruneOlderThanHours` or `usrPruneGraceHours` |
-| You want to prune now rather than wait for Sunday | Configure Host Maintenance with `usrPruneNow` = `Yes` |
+| You want a different prune schedule, age or grace period | Change `usrPruneSchedule`, `usrPruneOlderThanHours` or `usrPruneGraceHours` in the weekly job. The most recent run of Host Maintenance sets them on the host, so a quick job with other values is undone by the next weekly run. For a few hosts that need their own values, give them their own job and keep them out of the weekly one |
+| You want to prune now rather than wait for Sunday | A quick job: Configure Host Maintenance with `usrPruneNow` = `Yes` and the same prune settings as the weekly job |
 | You want to stop pruning containers on a host | Delete `/etc/tc-docker/reviewed`. The prune goes back to removing nothing but networks and build cache, and clears its waiting list |
-| A component was updated in this repo | Paste the new version into Datto, then run Configure Host Maintenance on each Docker host so its prune is replaced |
+| A component was updated in this repo | Paste the new version into Datto. The weekly job replaces each host's prune within a week; run the job by hand to do it sooner |
 
 The expected list can also be edited by hand over SSH; nothing overwrites it.
 Update Expected Containers is preferred because Datto's job history records
@@ -262,13 +315,14 @@ who changed what.
 
 1. Update the components in Datto from this repo (see each README's
    *Installing it in Datto*). Record the UID Datto assigns, by pull request.
-2. **Run Configure Host Maintenance on every Docker host before updating the
-   Containers Differ From Expected monitor.** The monitor flags a host whose
-   prune is older than it accepts, and alerts by default. Alternatively, set
-   the monitor's `usrStalePruneAction` to `Warn` for the rollout.
-3. After updating the Images monitor, check one run of each existing policy:
-   its input variables were renamed with a `usr` prefix in version 3, and the
-   old names are only read as a fallback.
+2. **Let the weekly job reach every Docker host before updating the
+   Containers Differ From Expected monitor**, or run the job by hand first.
+   The monitor flags a host whose installed prune is older than it accepts,
+   and alerts by default. Alternatively, set the monitor's
+   `usrStalePruneAction` to `Warn` in Docker Policy until the job has run.
+3. After updating the Images monitor, check one run on a host in Docker
+   Policy: its input variables were renamed with a `usr` prefix in version 3,
+   and the old names are only read as a fallback.
 
 ## Where to look on a host
 
