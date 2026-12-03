@@ -5,14 +5,25 @@ is running but the service in it has stopped answering. It works out what to
 check from what Docker itself says about each container, so one monitor covers
 every Docker host without a list written per host.
 
-> **Status: Not Validated.** Version 2, written 2026-12-03 against our monitor
+> **Status: Not Validated.** Version 3, written 2026-12-03 against our monitor
 > contract and security checklist; CI runs its Tier 1 `test.json` on every
 > pull request. Version 1 has run through a Datto agent on one internal
 > Docker host, against a real Traefik, PostgreSQL, Redis, InfluxDB and
 > Grafana, with every check passing. Not yet run against a real MySQL,
-> MariaDB or MongoDB, and version 2's changes (below) have not yet run
-> through a Datto agent. Follow the [test order](#test-order) before
+> MariaDB or MongoDB, and the changes in versions 2 and 3 (below) have not
+> yet run through a Datto agent. Follow the [test order](#test-order) before
 > widening it.
+>
+> **Version 3:** a container whose key matches the host's ignore file,
+> `/etc/tc-docker/ignore`, is left out, so a host's helper and data
+> containers are named once, in one place, for every Docker monitor
+> (`usrUseIgnoreList`; see [Containers left out](#containers-left-out)). A
+> container no check applies to is named in the status for its first
+> `usrNoCheckNameDays` days (default 7) and then only counted. Upgrading:
+> paste the new body over the existing monitor and add those two input
+> variables. The state file keeps its version 2 lines, so no failure count
+> is lost; the first run after the upgrade names every no-check container
+> once more.
 >
 > **Version 2:** the status names every container no check applies to, where
 > version 1 named six and counted the rest, and that list now comes last; the
@@ -21,8 +32,9 @@ every Docker host without a list written per host.
 
 ## What it does
 
-Each run lists the running containers (one `docker ps`, one `docker inspect`)
-and makes every check that applies to each:
+Each run lists the running containers (`docker ps` and `docker inspect`,
+twice each: once for what to check, once for each container's key) and makes
+every check that applies to each:
 
 | Check | Applies when | How it is made | Fails on |
 |---|---|---|---|
@@ -56,7 +68,8 @@ or daemon setting and never starts a stopped Docker, but:
 - it makes network calls, all of them to this host's own containers and to the
   local Traefik, none of them off the host;
 - it writes one file, its own state, in `/var/lib/tc-docker` (created,
-  root-only, when missing).
+  root-only, when missing). It reads `/etc/tc-docker/ignore` and never
+  writes it.
 
 It does not repeat what
 [`Docker - Container Health and Resource Usage [Lin]`](../docker-container-health-and-resource-usage-lin/)
@@ -64,6 +77,58 @@ watches (a failing Docker `HEALTHCHECK`, restart loops, exits) or what
 [`Docker - Containers Differ From Expected [Lin]`](../docker-containers-differ-from-expected-lin/)
 watches (a container that is stopped or gone). It checks **running**
 containers only. Run all three.
+
+### Containers left out
+
+Three things leave a container out: not checked, not named, and counted in
+the status, for example
+`11 container(s) left out (9 by the host's ignore list, 2 by tc.check.skip)`.
+
+| Mechanism | Where it is set | Matches |
+|---|---|---|
+| **The host's ignore list** | `/etc/tc-docker/ignore` on the host, changed with [`Docker - Update Expected Containers [Lin]`](../../Scripts/docker-update-expected-containers-lin/) (**Add ignore**) | The container's key: `compose:<project>/<service>`, or `name:<container name>` |
+| `tc.check.skip=true` | A label on the container | That container |
+| `usrExclude` | The monitor policy | Container names |
+
+**The ignore list is the one to use.** It is the same file
+[`Docker - Containers Differ From Expected [Lin]`](../docker-containers-differ-from-expected-lin/)
+reads, and the key is worked out with the same code (the shared block
+`tc-docker shared`), so a run-once helper or a container that only holds data
+is named once per host, not once per monitor. `usrExclude` stays for a host
+with no ignore file.
+
+**What this decides.** Before version 3 a pattern in the ignore file meant
+"do not alert when this container is stopped or unlisted". Now it means
+"this container is not something we monitor on this host". If a container
+must be ignored by the Containers monitor and still have its services
+checked, set `usrUseIgnoreList` to `No` for that host and leave containers
+out with `tc.check.skip` or `usrExclude` instead.
+
+The file is read only when it is a regular file (not a symlink) owned by
+root. Otherwise no container is left out by it, the status says
+`/etc/tc-docker/ignore not read (...)`, and the check runs as usual: it is
+never a failure. No ignore file is not worth a mention. A pattern that is not
+a valid regular expression matches nothing. A container whose Compose labels
+are not plain names has no key and is never matched.
+
+### Containers no check applies to
+
+A container with no published port, no route, no recognised image and no
+label has nothing to ask. It is counted at the end of the status, and
+**named only while it is new**: for `usrNoCheckNameDays` days (default 7)
+after its key was first seen.
+
+    no check applies to 9 container(s) (2 new: report-worker; mailer)
+
+- On a host's first run every such container is new, so the whole list
+  appears: read it then. After that a name in the list is a container that
+  was added recently.
+- First seen is kept by key, so a recreated or redeployed container is not
+  new again.
+- `usrNoCheckNameDays` `0` names every one on every run, as version 2 did:
+  `no check applies to 3 container(s): worker; cron; backup`.
+- When the state cannot be saved, nothing could ever stop being new, so
+  every one is named and the status says why.
 
 ### A failure must persist
 
@@ -125,7 +190,7 @@ not answering within 40 seconds, is exit 1. A stopped Docker is never started.
 
 ### Time limits
 
-- The two listing commands share one deadline, 40 seconds after the start.
+- The listing commands share one deadline, 40 seconds after the start.
 - One check may take `usrProbeTimeout` seconds (default 5, 10 at most), and a
   failing one is tried twice.
 - No check starts later than 55 seconds after the start. What was not reached
@@ -139,9 +204,16 @@ So every path prints its result inside 80 seconds.
 other Docker monitors use (the shared blocks `tc-docker state` and `tc-docker
 monitor state`; the rules are in the
 [Health monitor's README](../docker-container-health-and-resource-usage-lin/README.md#state-file)).
-Three tab-separated columns, one line per check that is failing: the check
-(container name, kind and target), the runs in a row it has failed, and the
-run's time in seconds since 1970. A check that passes has no line.
+Two kinds of tab-separated line:
+
+- three columns, one line per check that is failing: the check (container
+  name, kind and target), the runs in a row it has failed, and the run's time
+  in seconds since 1970. A check that passes has no line. Version 2 wrote
+  only these, and version 3 reads them unchanged;
+- four columns, one line per container no check applies to: the word `seen`,
+  the container's key, when it was first seen and when it was last seen
+  (seconds since 1970). A line is dropped once its container has not been
+  seen for 90 days.
 
 ## Installing it in Datto
 
@@ -177,7 +249,9 @@ means no failure is ever counted twice, so nothing alerts unless
 | `usrCheckPorts` | **Selection** | `Yes` | `Yes` / `No`. Published-port checks. |
 | `usrCheckRoutes` | **Selection** | `Yes` | `Yes` / `No`. Traefik route checks. |
 | `usrCheckSoftware` | **Selection** | `Yes` | `Yes` / `No`. Software probes. `No` also means no command is run inside any container except a `tc.check.exec` label's. |
-| `usrExclude` | String | *(empty)* | Extended regex matched against container names, e.g. `^(ci-\|tmp-)`. A pattern starting with `-` is a pattern, not an option. |
+| `usrExclude` | String | *(empty)* | Extended regex matched against container names, e.g. `^(ci-\|tmp-)`. A pattern starting with `-` is a pattern, not an option. For a host with no ignore file; see [Containers left out](#containers-left-out). |
+| `usrUseIgnoreList` | **Selection** | `Yes` | `Yes` / `No`. Leave out every container whose key matches `/etc/tc-docker/ignore`. `No` for a host where a container is ignored by the Containers monitor but should still have its services checked. |
+| `usrNoCheckNameDays` | String | `7` | 0–365. Days a container no check applies to is named in the status after it is first seen. `0` names every one on every run. |
 
 No client-specific value is hardcoded. An invalid value in any of these makes
 the monitor refuse to run: exit 1 with `STATUS=Check could not run: ...`,
@@ -198,11 +272,14 @@ naming the variable and the value.
 | Every check passed | **Exit 0**, with the number of each kind |
 | A check failing for fewer runs than `usrConsecutive` | **Exit 0**, the check and what it saw named in the status |
 | A check failing for `usrConsecutive` runs in a row | **Exit 1**, with a diagnostic line per failing check |
-| A container no check applies to | Named in the status, every one, at the end. Never an alert |
+| A container no check applies to | Counted at the end of the status, and named for its first `usrNoCheckNameDays` days. Never an alert |
+| A container whose key matches the ignore file, `usrExclude`, or labelled `tc.check.skip` | Not checked, not named; counted in the status with the mechanism |
+| The ignore file is a symlink, not a regular file, or not owned by root | Not read; the check still runs and the status says `/etc/tc-docker/ignore not read (...)`. Never an alert |
+| Listing the containers' keys fails on three tries | The checks are still made; no container is left out by the ignore list, every container no check applies to is named, and the status says so. Never an alert |
 | A software probe whose tool is not in the container | Named in the status. Never an alert |
 | A `tc.check.exec` command that cannot be run | A failure, like any other exit but 0 |
 | A check not reached inside 55 seconds | Counted in the status, left for the next run |
-| The state file cannot be saved | The check still runs; every failure alerts at once and the status says `state not saved (<why>)` |
+| The state file cannot be saved | The check still runs; every failure alerts at once, every container no check applies to is named, and the status says `state not saved (<why>)` |
 | A required tool (`awk`, `grep`, `sed`, `date`, `timeout` with `-k`, `stat`, `mktemp`, `tr`) missing | **Exit 1** with `STATUS=Check could not run: ...` |
 | `curl` missing | HTTP checks are not made, and the status says how many |
 | An input variable is invalid | **Exit 1**, refuses loudly |
@@ -212,12 +289,13 @@ naming the variable and the value.
 
 A healthy status reads like:
 
-    STATUS=All 9 service check(s) passed on 12 container(s) (4 port, 3 route, 2 software, 0 label); no check applies to 3 container(s): worker; cron; backup
+    STATUS=All 9 service check(s) passed on 12 container(s) (4 port, 3 route, 2 software, 0 label); 9 container(s) left out (9 by the host's ignore list); no check applies to 3 container(s) (1 new: backup)
 
-The "no check applies" list is always the last thing in the status and names
-every such container; only the 900-character status limit cuts it short.
-Read it on the first run on each host: those containers are watched for
-being up, by the other two monitors, and for nothing else. Give one a `tc.check.*` label if it has something worth asking.
+The "no check applies" count is always the last thing in the status. On the
+first run on each host it names every such container: read it then. Those
+containers are watched for being up, by the other two monitors, and for
+nothing else. Give one a `tc.check.*` label if it has something worth asking,
+or **Add ignore** it if it is not a service at all.
 
 An alert reads like:
 

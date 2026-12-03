@@ -68,7 +68,7 @@ one system and are meant to be deployed together.
 | Path | Written by | What it is |
 |---|---|---|
 | `/etc/tc-docker/expected-containers` | Host Maintenance (once), then Update Expected Containers | One key per line: `compose:<project>/<service>` or `name:<container>` |
-| `/etc/tc-docker/ignore` | Same | Regular expressions for containers that come and go (CI jobs, for example) and should never count as unexpected |
+| `/etc/tc-docker/ignore` | Same | Regular expressions for containers that are **not something we monitor on this host**: ones that come and go (CI jobs, for example), run-once helpers, containers that only hold data. They never count as unexpected, and [Docker - Services Not Responding [Lin]](../Monitors/docker-services-not-responding-lin/) neither checks nor names them (its `usrUseIgnoreList` turns that off for a host) |
 | `/etc/tc-docker/reviewed` | Update Expected Containers (Confirm reviewed) | Proof that a person checked the list. **Until it exists the prune removes no container and no image** |
 | `/usr/local/sbin/tc-docker-prune` | Host Maintenance | The prune script. Its first line of output is its version |
 | `/etc/default/tc-docker-prune` | Host Maintenance | The prune's settings (age and grace period). Read as text, never executed |

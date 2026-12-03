@@ -2,22 +2,23 @@
  "platforms": [
   "linux"
  ],
- "description": "On a runner with Docker. Four fixture containers from one small image: a web server with a published port and a Traefik router label, a stand-in Traefik (an image named traefik that answers every hostname, and 502 for one), a stand-in PostgreSQL (an image named postgres with a pg_isready the test controls) and a container with nothing to check. Proves: every check is found from what Docker says and passes; a published port nothing listens on fails although Docker's forwarder accepts a connection on the host port; a failure is named on its first run and alerts on the second (usrConsecutive), and at once when the state cannot be saved; more than six containers with nothing to check are all named, and an image named pg-gvm gets the PostgreSQL probe; the no-check list comes after the other notes; usrExclude, the three usrCheck switches and the tc.check.* labels (skip, tcp, http, exec, and ones not understood) do what the README says; a route answering 502 fails and a PathPrefix gives its path; a failing software probe alerts, and one whose tool is missing never does; without a Traefik container routes are not checked and the status says so; bad input is refused; TERM mid-run gives one fallback result block.",
+ "description": "On a runner with Docker. Four fixture containers from one small image: a web server with a published port and a Traefik router label, a stand-in Traefik (an image named traefik that answers every hostname, and 502 for one), a stand-in PostgreSQL (an image named postgres with a pg_isready the test controls) and a container with nothing to check. Proves: every check is found from what Docker says and passes; a published port nothing listens on fails although Docker's forwarder accepts a connection on the host port; a failure is named on its first run and alerts on the second (usrConsecutive), and at once when the state cannot be saved; more than six containers with nothing to check are all named, and an image named pg-gvm gets the PostgreSQL probe; the no-check list comes after the other notes; a container with nothing to check is named for its first usrNoCheckNameDays days and then only counted, 0 names them all, and all are named when the state cannot be saved; a container whose key matches the host's ignore file is neither checked nor named and is counted, unless usrUseIgnoreList is No; an ignore file that is a symlink or not root-owned is not read and the status says so; usrExclude, the three usrCheck switches and the tc.check.* labels (skip, tcp, http, exec, and ones not understood) do what the README says; a route answering 502 fails and a PathPrefix gives its path; a failing software probe alerts, and one whose tool is missing never does; without a Traefik container routes are not checked and the status says so; bad input is refused; TERM mid-run gives one fallback result block.",
  "variables": {},
  "steps": [
   {
    "type": "command",
-   "label": "The script carries the shared blocks the other Docker monitors carry (result, bounded, running, state, monitor state), one copy each, and prints no result marker outside the result block",
+   "label": "The script carries the shared blocks the other Docker monitors carry (result, bounded, running, state, monitor state) and the block that names a container's key and reads the ignore file (shared), one copy each, and prints no result marker outside the result block",
    "outputContains": [
     "result: 1 start, 1 end",
     "bounded: 1 start, 1 end",
     "running: 1 start, 1 end",
     "state: 1 start, 1 end",
     "monitor state: 1 start, 1 end",
+    "shared: 1 start, 1 end",
     "markers printed outside the result block: 0"
    ],
    "timeoutSeconds": 120,
-   "run": "f=Monitors/docker-services-not-responding-lin/docker-services-not-responding-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state'; do echo \"$b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b\\$\" $f) end\"; done; echo \"markers printed outside the result block: $(sed '/^# >>> tc-docker result: /,/^# <<< tc-docker result$/d' \"$f\" | grep -v '^[[:space:]]*#' | grep -cE '(Start|End) (Result|Diagnostic)')\""
+   "run": "f=Monitors/docker-services-not-responding-lin/docker-services-not-responding-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state' shared; do echo \"$b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b\\$\" $f) end\"; done; echo \"markers printed outside the result block: $(sed '/^# >>> tc-docker result: /,/^# <<< tc-docker result$/d' \"$f\" | grep -v '^[[:space:]]*#' | grep -cE '(Start|End) (Result|Diagnostic)')\""
   },
   {
    "type": "command",
@@ -30,20 +31,20 @@
   },
   {
    "type": "command",
-   "label": "No saved state from an earlier run",
+   "label": "No saved state and no ignore file from an earlier run",
    "outputContains": [
     "cleared"
    ],
    "timeoutSeconds": 120,
-   "run": "rm -f /var/lib/tc-docker/service-checks.tsv; echo cleared"
+   "run": "rm -f /var/lib/tc-docker/service-checks.tsv /etc/tc-docker/ignore; echo cleared"
   },
   {
    "type": "runComponent",
-   "label": "Everything answers: two published ports, one route asked through the stand-in Traefik by hostname, one software probe; the container with nothing to check is named",
+   "label": "Everything answers: two published ports, one route asked through the stand-in Traefik by hostname, one software probe; the container with nothing to check is named, as new: on a host's first run every one is",
    "expectExitCode": 0,
    "outputContains": [
     "STATUS=All 4 service check(s) passed on 4 container(s) (2 port, 1 route, 1 software, 0 label)",
-    "no check applies to 1 container(s): tc-svc-plain"
+    "no check applies to 1 container(s) (1 new: tc-svc-plain)"
    ],
    "outputNotContains": [
     "stopped unexpectedly",
@@ -62,11 +63,11 @@
   },
   {
    "type": "runComponent",
-   "label": "All eight containers with nothing to check are named, not six and a count; the pg-gvm image gets the PostgreSQL probe",
+   "label": "All eight containers with nothing to check are named, not six and a count: seven new on this run, and the one from the run before, still inside usrNoCheckNameDays; the pg-gvm image gets the PostgreSQL probe",
    "expectExitCode": 0,
    "outputContains": [
     "STATUS=All 5 service check(s) passed on 12 container(s) (2 port, 1 route, 2 software, 0 label)",
-    "no check applies to 8 container(s): ",
+    "no check applies to 8 container(s) (8 new: ",
     "tc-svc-plain",
     "tc-svc-n1",
     "tc-svc-n2",
@@ -92,6 +93,146 @@
    ],
    "timeoutSeconds": 120,
    "run": "docker rm -f tc-svc-n1 tc-svc-n2 tc-svc-n3 tc-svc-n4 tc-svc-n5 tc-svc-n6 tc-svc-n7 tc-svc-gvm >/dev/null && echo removed"
+  },
+  {
+   "type": "runComponent",
+   "label": "usrNoCheckNameDays 0: every container with nothing to check is named on every run, as version 2 did",
+   "expectExitCode": 0,
+   "outputContains": [
+    "no check applies to 1 container(s): tc-svc-plain"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrNoCheckNameDays": "0"
+   }
+  },
+  {
+   "type": "command",
+   "label": "Move every first-seen time in the state file back 8 days (the seven removed containers keep their lines: they were seen today), and start one more container with nothing to check",
+   "outputContains": [
+    "first-seen times moved back: 8",
+    "started"
+   ],
+   "timeoutSeconds": 120,
+   "run": "f=/var/lib/tc-docker/service-checks.tsv; awk -F'\\t' -v OFS='\\t' '$1 == \"seen\" { $3 -= 691200 } { print }' $f > /var/tmp/tc-svc/state.new && cat /var/tmp/tc-svc/state.new > $f && echo \"first-seen times moved back: $(grep -c '^seen' $f)\"; docker run -d --name tc-svc-new python:3.12-alpine sleep 3600 >/dev/null && echo started"
+  },
+  {
+   "type": "runComponent",
+   "label": "Past usrNoCheckNameDays a container with nothing to check is counted and not named; the one added since is named as new",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed on 5 container(s)",
+    "no check applies to 2 container(s) (1 new: tc-svc-new)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "tc-svc-plain",
+    "Diagnostic"
+   ]
+  },
+  {
+   "type": "command",
+   "label": "An ignore file as Docker - Update Expected Containers [Lin] writes it: the two containers with nothing to check, and the stand-in PostgreSQL",
+   "outputContains": [
+    "ignore file written"
+   ],
+   "timeoutSeconds": 120,
+   "run": "mkdir -p /etc/tc-docker && printf '# test\\n^name:tc-svc-(plain|new|pg)$\\n' > /etc/tc-docker/ignore && echo 'ignore file written'"
+  },
+  {
+   "type": "runComponent",
+   "label": "A container whose key matches the ignore file is neither checked nor named, and is counted as left out by the ignore list",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 3 service check(s) passed on 2 container(s) (2 port, 1 route, 0 software, 0 label)",
+    "3 container(s) left out (3 by the host's ignore list)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "no check applies",
+    "tc-svc-plain",
+    "tc-svc-new",
+    "tc-svc-pg",
+    "Diagnostic"
+   ]
+  },
+  {
+   "type": "runComponent",
+   "label": "usrUseIgnoreList No: the ignore file is not read; they are checked and named as before",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed on 5 container(s) (2 port, 1 route, 1 software, 0 label)",
+    "no check applies to 2 container(s) (1 new: tc-svc-new)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "left out",
+    "not read"
+   ],
+   "variables": {
+    "usrUseIgnoreList": "no"
+   }
+  },
+  {
+   "type": "command",
+   "label": "The ignore file replaced by a symlink to it",
+   "outputContains": [
+    "is a symlink"
+   ],
+   "timeoutSeconds": 120,
+   "run": "mv /etc/tc-docker/ignore /var/tmp/tc-svc/ignore-real && ln -s /var/tmp/tc-svc/ignore-real /etc/tc-docker/ignore && [ -L /etc/tc-docker/ignore ] && echo 'is a symlink'"
+  },
+  {
+   "type": "runComponent",
+   "label": "An ignore file that is a symlink is not read, the status says so, and the check still runs",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed on 5 container(s)",
+    "/etc/tc-docker/ignore not read (it is not a regular file owned by root)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "left out ("
+   ]
+  },
+  {
+   "type": "command",
+   "label": "The ignore file a regular file again, owned by uid 1",
+   "outputContains": [
+    "owner: 1"
+   ],
+   "timeoutSeconds": 120,
+   "run": "rm -f /etc/tc-docker/ignore && cp /var/tmp/tc-svc/ignore-real /etc/tc-docker/ignore && chown 1 /etc/tc-docker/ignore && echo \"owner: $(stat -c %u /etc/tc-docker/ignore)\""
+  },
+  {
+   "type": "runComponent",
+   "label": "An ignore file not owned by root is not read, the status says so, and the check still runs",
+   "expectExitCode": 0,
+   "outputContains": [
+    "STATUS=All 4 service check(s) passed on 5 container(s)",
+    "/etc/tc-docker/ignore not read (it is not a regular file owned by root)"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable",
+    "left out ("
+   ]
+  },
+  {
+   "type": "command",
+   "label": "Remove the ignore file and the extra container",
+   "outputContains": [
+    "removed"
+   ],
+   "timeoutSeconds": 120,
+   "run": "rm -f /etc/tc-docker/ignore && docker rm -f tc-svc-new >/dev/null && echo removed"
   },
   {
    "type": "command",
@@ -138,7 +279,7 @@
    "expectExitCode": 0,
    "outputContains": [
     "STATUS=All 4 service check(s) passed",
-    "1 container(s) left out by usrExclude or tc.check.skip"
+    "1 container(s) left out (1 by usrExclude)"
    ],
    "outputNotContains": [
     "stopped unexpectedly",
@@ -178,7 +319,7 @@
    "expectExitCode": 0,
    "outputContains": [
     "STATUS=All 4 service check(s) passed",
-    "1 container(s) left out by usrExclude or tc.check.skip"
+    "1 container(s) left out (1 by tc.check.skip)"
    ],
    "outputNotContains": [
     "stopped unexpectedly",
@@ -199,11 +340,11 @@
   },
   {
    "type": "runComponent",
-   "label": "State cannot be saved: the first failure alerts, and the status says why; the no-check list still comes last",
+   "label": "State cannot be saved: the first failure alerts, every container with nothing to check is named as with usrNoCheckNameDays 0, and the status says why; the no-check list still comes last",
    "expectExitCode": 1,
    "outputContains": [
     "tc-svc-deaf port 80",
-    "state not saved (/var/lib/tc-docker is not a directory), so a failing check alerts on its first run; no check applies to 1 container(s): tc-svc-plain"
+    "state not saved (/var/lib/tc-docker is not a directory), so a failing check alerts on its first run and every container with no check is named; no check applies to 1 container(s): tc-svc-plain"
    ],
    "outputNotContains": [
     "stopped unexpectedly",
@@ -436,6 +577,36 @@
    }
   },
   {
+   "type": "runComponent",
+   "label": "Bad input: usrNoCheckNameDays soon",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrNoCheckNameDays must be a whole number of days from 0 to 365, got 'soon'"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrNoCheckNameDays": "soon"
+   }
+  },
+  {
+   "type": "runComponent",
+   "label": "Bad input: usrUseIgnoreList maybe",
+   "expectExitCode": 1,
+   "outputContains": [
+    "STATUS=Check could not run: usrUseIgnoreList must be yes or no, got 'maybe'"
+   ],
+   "outputNotContains": [
+    "stopped unexpectedly",
+    "unbound variable"
+   ],
+   "variables": {
+    "usrUseIgnoreList": "maybe"
+   }
+  },
+  {
    "type": "command",
    "label": "Unexpected exit: TERM three seconds into a run with a docker that never answers gives one fallback result block",
    "outputContains": [
@@ -453,7 +624,7 @@
     "removed"
    ],
    "timeoutSeconds": 120,
-   "run": "docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain >/dev/null 2>&1; docker rmi tc-test/traefik:1 tc-test/postgres:1 tc-test/pg-gvm:1 >/dev/null 2>&1; rm -rf /var/tmp/tc-svc; echo removed"
+   "run": "docker rm -f tc-svc-web tc-svc-traefik tc-svc-pg tc-svc-plain tc-svc-new >/dev/null 2>&1; docker rmi tc-test/traefik:1 tc-test/postgres:1 tc-test/pg-gvm:1 >/dev/null 2>&1; rm -rf /var/tmp/tc-svc; rm -f /etc/tc-docker/ignore; echo removed"
   }
  ]
 }
