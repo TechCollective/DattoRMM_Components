@@ -19,10 +19,12 @@
 #      container the prune has recorded for removal (usrPendingRemovalAction),
 #      a stale prune (usrStalePruneAction), an unreviewed list
 #      (usrUnreviewedAction; under Warn once it is usrUnreviewedAfterDays old).
-#      Always: Docker stopped while the list has entries; Docker not answering
-#      or not returning its container list; a docker client missing where
-#      Docker's socket or unit is present; an invalid input variable or a
-#      missing tool; the script stopped unexpectedly.
+#      Always: no expected-containers list while Docker is running (Host
+#      Maintenance has not been run here); Docker stopped while the list has
+#      entries; Docker not answering or not returning its container list; a
+#      docker client missing where Docker's socket or unit is present; an
+#      invalid input variable or a missing tool; the script stopped
+#      unexpectedly.
 #   0  everything else, each finding named in the status.
 #
 # Every condition, input variable and exit, the order of the checks and the
@@ -468,10 +470,13 @@ esac
 
 if [ ! -e "$EXPECTED_FILE" ]; then
     NO_LIST="No expected-containers list on this host yet; Docker - Configure Host Maintenance [Lin] creates it"
+    # An alert: a host nobody has configured is what this is here to catch.
+    # With Docker stopped it is not one (above): Host Maintenance writes no
+    # list on a stopped Docker, so that alert could not be cleared.
     if [ -n "$STALE_STATUS" ]; then
-        emit_early 0 "${NO_LIST,}"
+        emit_early 1 "${NO_LIST,}"
     fi
-    emit 0 "$NO_LIST"
+    emit 1 "$NO_LIST"
 fi
 
 mapfile -t EXPECTED < <(tc_list "$EXPECTED_FILE")
