@@ -472,7 +472,8 @@ if [ ! -e "$EXPECTED_FILE" ]; then
     NO_LIST="No expected-containers list on this host yet; Docker - Configure Host Maintenance [Lin] creates it"
     # An alert: a host nobody has configured is what this is here to catch.
     # With Docker stopped it is not one (above): Host Maintenance writes no
-    # list on a stopped Docker, so that alert could not be cleared.
+    # list on a stopped Docker, so that alert could not be cleared while
+    # Docker stays stopped.
     if [ -n "$STALE_STATUS" ]; then
         emit_early 1 "${NO_LIST,}"
     fi

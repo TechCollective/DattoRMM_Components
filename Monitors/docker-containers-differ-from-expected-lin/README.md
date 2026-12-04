@@ -145,8 +145,8 @@ again.
 > **Every Docker host this monitor reaches that Host Maintenance has never run
 > on alerts as soon as version 13 is deployed**, until Host Maintenance is run
 > there. Still healthy with no list: Docker stopped (Host Maintenance writes no
-> list on a stopped Docker, so the alert could not be cleared), and a docker
-> client with no daemon. Covered by the Tier 1 test, which runs in CI; not yet
+> list on a stopped Docker, so the alert could not be cleared while it stays
+> stopped), and a docker client with no daemon. Covered by the Tier 1 test, which runs in CI; not yet
 > through a Datto agent.
 >
 > **Version 12** (2026-11-30) changes only the text of the `PENDING`
@@ -167,7 +167,8 @@ again.
 > longer flagged.** Version 1 installed no script, only a service that runs
 > `docker system prune --all` itself, so such a host now reads as "no prune
 > installed", which is not stale: with no list it is healthy (`No
-> expected-containers list on this host yet`), and nothing tells you its
+> expected-containers list on this host yet`; an alert from version 13, for
+> the missing list), and nothing tells you its
 > unsafe prune is still there. Drop the check only once no host carries a
 > version 1 prune. A version 2 to 10 prune is reported exactly as before
 > (a script with no `TC_PRUNE_VERSION` line, or one below 11, is stale), and
