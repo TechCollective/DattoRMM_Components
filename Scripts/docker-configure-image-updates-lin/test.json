@@ -1,0 +1,807 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "On a runner with Docker, Compose and systemd, with a local HTTPS test registry so a tag can be moved on purpose (the Newer Image Versions monitor's tests/registry.py): Report changes nothing; bad input is refused (exit 2); Apply installs the updater, its settings, an hourly timer that needs Docker running, the window and an empty root-only hooks folder, and a second Apply is harmless. The updater does nothing without a valid window (status: no window configured) or outside it (status: outside window), runs inside a window that crosses midnight, and starts no project with less than the margin left. A newer build old enough is applied to the whole Compose project, verified, and kept recoverable by a rollback tag; one that fails a service check that passed before is rolled back (status rolled back, exit 1) and stops the run, and the reverse proxy's project goes last. tc.update=manual, moving-name tags with and without tc.update=auto, a database on a moving-name tag, the minimum age and its label, digest pins and non-Compose containers follow the policy table. The three hooks run (or are refused when not root-only) with their exit codes meaning what the README says. A recognised database is dumped first, root-only, with the credential never shown; a failing dump skips the project. Old rollback tags are removed, overlapping runs are refused, Docker stopped is left stopped, and no secret reaches any output or the journal.",
+  "variables": {
+    "usrWindow": "Tue,Thu 05:00-07:00 America/New_York",
+    "usrMinAgeDays": "0",
+    "usrSettleSeconds": "2"
+  },
+  "steps": [
+    {
+      "type": "command",
+      "label": "Shared blocks: the registry and service checks blocks are carried once each besides their monitors' copies, the window block twice (updater and installer), and the one-copy exemption is gone from the checker",
+      "run": "f=Scripts/docker-configure-image-updates-lin/docker-configure-image-updates-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in running shared state 'monitor state' registry 'service checks'; do echo \"tc-docker $b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b$\" $f) end\"; done; echo \"window blocks: $(grep -c '^# >>> tc-docker window: ' $f)\"; echo \"exemption left in the checker: $(grep -c ONE_COPY_OK tools/check-shared-blocks.py)\"; v=$(grep -m1 '^TC_UPDATE_VERSION=' $f | cut -d= -f2); echo \"updater version $v, component.json $(jq -r .general.version Scripts/docker-configure-image-updates-lin/component.json)\"; echo \"version lines: $(grep -c '^TC_UPDATE_VERSION=' $f)\"",
+      "outputContains": [
+        "tc-docker running: 2 start, 2 end",
+        "tc-docker shared: 1 start, 1 end",
+        "tc-docker state: 1 start, 1 end",
+        "tc-docker monitor state: 1 start, 1 end",
+        "tc-docker registry: 1 start, 1 end",
+        "tc-docker service checks: 1 start, 1 end",
+        "window blocks: 2",
+        "exemption left in the checker: 0",
+        "version lines: 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Version: the updater's TC_UPDATE_VERSION equals the component's version",
+      "run": "v=$(grep -m1 '^TC_UPDATE_VERSION=' Scripts/docker-configure-image-updates-lin/docker-configure-image-updates-lin.sh | cut -d= -f2); [ \"$v\" = \"$(jq -r .general.version Scripts/docker-configure-image-updates-lin/component.json)\" ] && echo \"versions agree: $v\"",
+      "outputContains": [
+        "versions agree: "
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Header: the script's opening comment is short and points to the README",
+      "run": "f=Scripts/docker-configure-image-updates-lin/docker-configure-image-updates-lin.sh; n=$(awk 'NR > 1 && /^#/ { n++; next } NR > 1 { exit } END { print n + 0 }' \"$f\"); echo \"header comment: $n lines\"; [ \"$n\" -ge 10 ] && [ \"$n\" -le 35 ] && echo 'header is 35 lines or fewer'; awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' \"$f\" | grep -c '^# https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/docker-configure-image-updates-lin$' | sed 's/^/points to its README: /'",
+      "outputContains": [
+        "header is 35 lines or fewer",
+        "points to its README: 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Test helpers and a test registry (tests/setup.sh): HTTPS with a test CA at tc-registry.test, port 5055, from the registry the Newer Image Versions tests use; helpers to build and move an image tag, bring a Compose project up, set the window and run the updater",
+      "script": "tests/setup.sh",
+      "outputContains": [
+        "test registry answers on https://tc-registry.test:5055",
+        "helpers installed"
+      ],
+      "timeoutSeconds": 240
+    },
+    {
+      "type": "command",
+      "label": "Report on a clean host: nothing exists yet",
+      "run": "ls /usr/local/sbin/tc-docker-update /etc/systemd/system/tc-docker-update.timer /etc/tc-docker/update-window /etc/default/tc-docker-update 2>&1 | sed 's/^/before: /'; true",
+      "outputContains": [
+        "No such file"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Report: says what Apply would do and changes nothing",
+      "variables": {
+        "usrMode": "report"
+      },
+      "outputContains": [
+        "REPORT MODE, would write it",
+        "/etc/tc-docker/update-window: REPORT MODE",
+        "would install or update tc-docker-update.service and .timer",
+        "/etc/tc-docker/hooks: REPORT MODE, would be created empty"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Report changed nothing: no updater, no units, no window file, no settings, no hooks folder",
+      "run": "for p in /usr/local/sbin/tc-docker-update /etc/systemd/system/tc-docker-update.service /etc/systemd/system/tc-docker-update.timer /etc/tc-docker/update-window /etc/default/tc-docker-update /etc/tc-docker/hooks; do [ -e $p ] && echo \"EXISTS $p\" || echo \"absent $p\"; done",
+      "outputContains": [
+        "absent /usr/local/sbin/tc-docker-update",
+        "absent /etc/systemd/system/tc-docker-update.timer",
+        "absent /etc/tc-docker/update-window",
+        "absent /etc/tc-docker/hooks"
+      ],
+      "outputNotContains": [
+        "EXISTS"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrMode=install",
+      "expectExitCode": 2,
+      "variables": {
+        "usrMode": "install"
+      },
+      "outputContains": [
+        "usrMode"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrRunNow=maybe",
+      "expectExitCode": 2,
+      "variables": {
+        "usrRunNow": "maybe"
+      },
+      "outputContains": [
+        "usrRunNow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrWindow=Tue,Thu 25:00-07:00 America/New_York",
+      "expectExitCode": 2,
+      "variables": {
+        "usrWindow": "Tue,Thu 25:00-07:00 America/New_York"
+      },
+      "outputContains": [
+        "usrWindow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrWindow=Tue,Thu 05:00-07:00 Mars/Olympus",
+      "expectExitCode": 2,
+      "variables": {
+        "usrWindow": "Tue,Thu 05:00-07:00 Mars/Olympus"
+      },
+      "outputContains": [
+        "usrWindow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrWindow=Funday 05:00-07:00 UTC",
+      "expectExitCode": 2,
+      "variables": {
+        "usrWindow": "Funday 05:00-07:00 UTC"
+      },
+      "outputContains": [
+        "usrWindow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrWindow=Tue 05:00-05:00 UTC",
+      "expectExitCode": 2,
+      "variables": {
+        "usrWindow": "Tue 05:00-05:00 UTC"
+      },
+      "outputContains": [
+        "usrWindow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrWindow=Tue 05:00-07:00",
+      "expectExitCode": 2,
+      "variables": {
+        "usrWindow": "Tue 05:00-07:00"
+      },
+      "outputContains": [
+        "usrWindow"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrMinAgeDays=-1",
+      "expectExitCode": 2,
+      "variables": {
+        "usrMinAgeDays": "-1"
+      },
+      "outputContains": [
+        "usrMinAgeDays"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrMinAgeDays=366",
+      "expectExitCode": 2,
+      "variables": {
+        "usrMinAgeDays": "366"
+      },
+      "outputContains": [
+        "usrMinAgeDays"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrRollbackKeepDays=0",
+      "expectExitCode": 2,
+      "variables": {
+        "usrRollbackKeepDays": "0"
+      },
+      "outputContains": [
+        "usrRollbackKeepDays"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrDumpsKept=31",
+      "expectExitCode": 2,
+      "variables": {
+        "usrDumpsKept": "31"
+      },
+      "outputContains": [
+        "usrDumpsKept"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrMarginMinutes=241",
+      "expectExitCode": 2,
+      "variables": {
+        "usrMarginMinutes": "241"
+      },
+      "outputContains": [
+        "usrMarginMinutes"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input refused: usrSettleSeconds=x",
+      "expectExitCode": 2,
+      "variables": {
+        "usrSettleSeconds": "x"
+      },
+      "outputContains": [
+        "usrSettleSeconds"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Refused input changed nothing",
+      "run": "[ -e /usr/local/sbin/tc-docker-update ] && echo 'updater exists' || echo 'nothing was installed'",
+      "outputContains": [
+        "nothing was installed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Apply, with a window and a short settle time: installs the updater, its settings, the units and the window",
+      "outputContains": [
+        "/usr/local/sbin/tc-docker-update: written",
+        "/etc/tc-docker/update-window: written",
+        "installed tc-docker-update.service and .timer",
+        "Docker image updates: done"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Installed: the updater (root, 755, first output line its version), the settings, an enabled and active hourly timer, a service that needs Docker running but never starts it, the window, an empty root-only hooks folder",
+      "run": "stat -c '%a %U %n' /usr/local/sbin/tc-docker-update /etc/tc-docker/hooks; /usr/local/sbin/tc-docker-update --bogus | head -n 2; echo \"timer: $(systemctl is-enabled tc-docker-update.timer) $(systemctl is-active tc-docker-update.timer)\"; grep -E '^(OnCalendar|RandomizedDelaySec)=' /etc/systemd/system/tc-docker-update.timer; grep -E '^(Requisite|After|Type|ExecStart)=' /etc/systemd/system/tc-docker-update.service; grep -c '^Requires=' /etc/systemd/system/tc-docker-update.service | sed 's/^/Requires lines: /'; cat /etc/default/tc-docker-update; cat /etc/tc-docker/update-window; ls -A /etc/tc-docker/hooks | wc -l | sed 's/^/hooks entries: /'",
+      "outputContains": [
+        "755 root /usr/local/sbin/tc-docker-update",
+        "700 root /etc/tc-docker/hooks",
+        "tc-docker-update version 1",
+        "timer: enabled active",
+        "OnCalendar=hourly",
+        "Requisite=docker.service",
+        "After=docker.service",
+        "Type=oneshot",
+        "ExecStart=/usr/local/sbin/tc-docker-update",
+        "Requires lines: 0",
+        "MIN_AGE_DAYS=0",
+        "SETTLE_SECONDS=2",
+        "Tue,Thu 05:00-07:00 America/New_York",
+        "hooks entries: 0"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A second Apply is harmless: everything already as it should be",
+      "outputContains": [
+        "/usr/local/sbin/tc-docker-update: already as it should be",
+        "/etc/tc-docker/update-window: already as it should be",
+        "Timer: already installed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrWindow blank keeps the window already there",
+      "variables": {
+        "usrWindow": ""
+      },
+      "outputContains": [
+        "usrWindow is blank; the existing /etc/tc-docker/update-window is kept"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The window is still the one written first",
+      "run": "cat /etc/tc-docker/update-window | tail -n 1",
+      "outputContains": [
+        "Tue,Thu 05:00-07:00 America/New_York"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Two windows in one variable: one line each",
+      "variables": {
+        "usrWindow": "Tue,Thu 05:00-07:00 America/New_York; Sun 23:00-01:30 UTC"
+      },
+      "outputContains": [
+        "/etc/tc-docker/update-window: written"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Both lines are in the file, the second crossing midnight",
+      "run": "grep -v '^#' /etc/tc-docker/update-window",
+      "outputContains": [
+        "Tue,Thu 05:00-07:00 America/New_York",
+        "Sun 23:00-01:30 UTC"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Window: no window and no valid window leave no window for the installer to keep, and it warns",
+      "run": "tc-test-win bad; /usr/local/bin/tc-test-run --run-now --dry-run | head -n 4; cp /etc/tc-docker/update-window /tmp/tc-win-bad",
+      "outputContains": [
+        "No valid window is configured"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A blank usrWindow over a window file that is not valid warns that no window is configured",
+      "variables": {
+        "usrWindow": ""
+      },
+      "outputContains": [
+        "WARNING: no window is configured"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Window cleaned up",
+      "run": "tc-test-win none",
+      "outputContains": [
+        "no window file"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No window file: nothing changes and the status says no window configured",
+      "run": "tc-test-clean >/dev/null; tc-test-win none\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\necho --- status; cat /var/lib/tc-docker/update-status",
+      "outputContains": [
+        "No window configured",
+        "web: still runs the old image",
+        "no window configured",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "An unreadable window file (a line that does not parse) is the same: nothing changes, status says no window configured",
+      "run": "tc-test-win bad; tc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\ntail -n 2 /var/lib/tc-docker/update-status",
+      "outputContains": [
+        "No window configured",
+        "web: still runs the old image",
+        "no window configured",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Outside the window: nothing changes, the run prints no more than its version, and the status says outside window",
+      "run": "tc-test-win out; tc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\ntail -n 2 /var/lib/tc-docker/update-status | cut -f1,2,4,5",
+      "outputContains": [
+        "web: still runs the old image",
+        "outside window",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "Inside the update window",
+        "project web"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "The status file: a root-only 0700 directory, a 0600 file, the updater line (version, epoch, window yes or no, outcome)",
+      "run": "stat -c '%a %U %n' /var/lib/tc-docker /var/lib/tc-docker/update-status; grep -v '^#' /var/lib/tc-docker/update-status | awk -F'\\t' '$1 == \"updater\" && NF == 5 && $2 == 1 && $3 ~ /^[0-9]+$/ && $4 == \"yes\" && $5 == \"outside window\" { print \"updater line ok\" }'",
+      "outputContains": [
+        "700 root /var/lib/tc-docker",
+        "600 root /var/lib/tc-docker/update-status",
+        "updater line ok"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Inside the window (it crosses midnight), a newer build that is old enough: updated and verified, a rollback tag holds the old image, and the status says so",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run | tee /tmp/o\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\necho \"rollback tag holds the old image: $( [ \"$(docker image inspect -f '{{.Id}}' $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-rollback/web-app:' | head -n 1))\" = \"$(cat /tmp/tc-before-web)\" ] && echo yes || echo no)\"\ndocker image prune -f >/dev/null; docker image inspect -f 'old image after the prune: {{.Id}}' \"$(cat /tmp/tc-before-web)\" | cut -c1-40\necho --- status; grep '^project' /var/lib/tc-docker/update-status | awk -F'\\t' '{ print $1, $2, $4, $5, $6, $7 }'",
+      "outputContains": [
+        "Inside the update window",
+        "project web: updated - services changed: app",
+        "web: runs a new image",
+        "rollback tag holds the old image: yes",
+        "old image after the prune: sha256:",
+        "project web updated services changed: app 0 -",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A second run: nothing is behind now, so the project is current and nothing changes",
+      "run": "tc-test-img-id web-app-1 > /tmp/tc-now; tc-test-run; [ \"$(cat /tmp/tc-now)\" = \"$(tc-test-img-id web-app-1)\" ] && echo 'unchanged'",
+      "outputContains": [
+        "project web: current - up to date",
+        "unchanged",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A dry run says what it would update and why not, and changes nothing: not the container, not the status file",
+      "run": "tc-test-clean >/dev/null\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/idle; cat > /srv/tc-test/idle/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update: \"manual\"\nEOF\ntc-test-up idle >/dev/null\ntc-test-img-id idle-app-1 > /tmp/tc-before-idle\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nrm -f /var/lib/tc-docker/update-status\ntc-test-run --dry-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n[ -e /var/lib/tc-docker/update-status ] && echo 'status written' || echo 'no status written'; docker image ls --format '{{.Repository}}' | grep -c '^tc-rollback/' | sed 's/^/rollback tags: /'",
+      "outputContains": [
+        "Dry run: nothing is changed",
+        "project web: would update - services behind: app",
+        "project idle: skipped - a container is labelled tc.update=manual",
+        "web: still runs the old image",
+        "no status written",
+        "rollback tags: 0",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A manual run (--run-now) works outside the window: it updates",
+      "run": "tc-test-win out; tc-test-run --run-now\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\n",
+      "outputContains": [
+        "Manual run, the window is ignored",
+        "project web: updated",
+        "web: runs a new image"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A new build that fails a service check that passed before: rolled back, the old image running, the status says rolled back, exit 1",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0 bad >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\necho \"rollback tag kept: $(docker image ls --format '{{.Repository}}' | grep -c '^tc-rollback/web-app$')\"; grep '^project' /var/lib/tc-docker/update-status | awk -F'\\t' '{ print $4, $6 }'",
+      "outputContains": [
+        "project web: rolled back - a service check that passed before fails",
+        "the old images are running again",
+        "web: still runs the old image",
+        "web: running",
+        "rollback tag kept: 1",
+        "rolled back 1",
+        "exit 1"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Stop at the first failure: web fails, so the reverse proxy's project (a traefik image) is not attempted",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0 bad >/dev/null\ntc-test-img traefik 3.1  >/dev/null\nmkdir -p /srv/tc-test/edge; cat > /srv/tc-test/edge/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/traefik:3.1\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up edge >/dev/null\ntc-test-img-id edge-app-1 > /tmp/tc-before-edge\ntc-test-img traefik 3.1  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-edge)\" = \"$(tc-test-img-id edge-app-1)\" ] && echo \"edge: still runs the old image\" || echo \"edge: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} edge-app-1)\" = true ] && echo \"edge: running\"\ngrep '^project' /var/lib/tc-docker/update-status | awk -F'\\t' '{ print $2, $4, $6 }'",
+      "outputContains": [
+        "project web: rolled back",
+        "project edge: skipped - not attempted: an earlier project failed in this run",
+        "edge: still runs the old image",
+        "web rolled back 1",
+        "edge skipped 1",
+        "exit 1"
+      ],
+      "timeoutSeconds": 400
+    },
+    {
+      "type": "command",
+      "label": "The reverse proxy's project goes last: web is updated before edge, and when edge fails it is rolled back on its own",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-img traefik 3.1  >/dev/null\nmkdir -p /srv/tc-test/edge; cat > /srv/tc-test/edge/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/traefik:3.1\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up edge >/dev/null\ntc-test-img-id edge-app-1 > /tmp/tc-before-edge\ntc-test-img traefik 3.1 bad >/dev/null\ntc-test-run > /tmp/o; cat /tmp/o\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\n[ \"$(cat /tmp/tc-before-edge)\" = \"$(tc-test-img-id edge-app-1)\" ] && echo \"edge: still runs the old image\" || echo \"edge: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} edge-app-1)\" = true ] && echo \"edge: running\"\nw=$(grep -n 'project web: updated' /tmp/o | head -n 1 | cut -d: -f1); e=$(grep -n 'project edge: rolled back' /tmp/o | head -n 1 | cut -d: -f1); [ \"$w\" -lt \"$e\" ] && echo 'web before the proxy'",
+      "outputContains": [
+        "project web: updated",
+        "project edge: rolled back",
+        "web: runs a new image",
+        "edge: still runs the old image",
+        "web before the proxy"
+      ],
+      "timeoutSeconds": 400
+    },
+    {
+      "type": "command",
+      "label": "tc.update=manual skips the whole project and says why",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update: \"manual\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\ngrep '^project' /var/lib/tc-docker/update-status | awk -F'\\t' '{ print $4, $6 }'",
+      "outputContains": [
+        "project web: skipped - a container is labelled tc.update=manual",
+        "web: still runs the old image",
+        "skipped 1",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A moving-name tag without tc.update=auto is left alone, with the reason",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web latest  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:latest\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web latest  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: skipped - app is on the moving tag latest; label a container of the project tc.update=auto",
+        "web: still runs the old image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A moving-name tag with tc.update=auto is updated",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web latest  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:latest\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update: \"auto\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web latest  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\n",
+      "outputContains": [
+        "project web: updated",
+        "web: runs a new image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A recognised database on a moving-name tag is left alone even with tc.update=auto, and no dump is made",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img postgres latest  >/dev/null\nmkdir -p /srv/tc-test/db; cat > /srv/tc-test/db/compose.yaml <<'EOF'\nservices:\n  pg:\n    image: tc-registry.test:5055/postgres:latest\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update: \"auto\"\n    environment:\n      POSTGRES_PASSWORD: \"sekrit-dont-print-7413\"\nEOF\ntc-test-up db >/dev/null\ntc-test-img-id db-pg-1 > /tmp/tc-before-db\ntc-test-img postgres latest  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-db)\" = \"$(tc-test-img-id db-pg-1)\" ] && echo \"db: still runs the old image\" || echo \"db: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} db-pg-1)\" = true ] && echo \"db: running\"\nls /var/backups/tc-docker 2>&1 | head -n 1",
+      "outputContains": [
+        "is a database (postgres) on the moving tag latest, which is never updated automatically",
+        "db: still runs the old image",
+        "No such file"
+      ],
+      "outputNotContains": [
+        "sekrit-dont-print-7413"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Minimum age: with 7 days (the default), a newer build that is hours old is not applied and the project is current",
+      "run": "tc-test-clean >/dev/null; tc-test-win in; tc-test-conf MIN_AGE_DAYS 7\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: current - a newer build exists but is not 7 days old yet",
+        "web: still runs the old image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "tc.update.min-age-days=0 on a container overrides the minimum age for its project: updated",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update.min-age-days: \"0\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\ntc-test-conf MIN_AGE_DAYS 0",
+      "outputContains": [
+        "project web: updated",
+        "web: runs a new image",
+        "MIN_AGE_DAYS=0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "An invalid tc.update.min-age-days leaves the project alone, with the reason",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update.min-age-days: \"soon\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: skipped - the tc.update.min-age-days label is not a number from 0 to 365",
+        "web: still runs the old image"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "An image pinned by digest has nothing to update and is reported as pinned",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\nd=tc-registry.test:5055/pin@$(tc-test-img pin 1.0 | grep -oE 'sha256:[0-9a-f]{64}' | head -n 1)\nmkdir -p /srv/tc-test/web; printf 'services:\\n  app:\\n    image: %s\\n    labels:\\n      tc.check.exec: \"test -f /ok\"\\n' \"$d\" > /srv/tc-test/web/compose.yaml; tc-test-up web >/dev/null; tc-test-run",
+      "outputContains": [
+        "project web: current - up to date; pinned by digest, nothing to do: app",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A container that is not part of a Compose project is reported and never touched",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-img solo 1.0 >/dev/null; docker run -d --name tc-solo tc-registry.test:5055/solo:1.0 >/dev/null; tc-test-img solo 1.0 >/dev/null; id=$(tc-test-img-id tc-solo); tc-test-run\n[ \"$id\" = \"$(tc-test-img-id tc-solo)\" ] && echo 'tc-solo untouched'",
+      "outputContains": [
+        "Not part of a Compose project, never touched: tc-solo",
+        "tc-solo untouched",
+        "project web: updated"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "pre-update and post-update hooks run, with the project, its working directory and the changed services in the environment, and the update goes through",
+      "run": "tc-test-clean >/dev/null; tc-test-win in; rm -f /tmp/tc-hook-*\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'echo \"$TC_UPDATE_PROJECT|$TC_UPDATE_WORKDIR|$TC_UPDATE_SERVICES\" > /tmp/tc-hook-pre' > /etc/tc-docker/hooks/web/pre-update; chmod 755 /etc/tc-docker/hooks/web/pre-update\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'echo \"$TC_UPDATE_PROJECT|$TC_UPDATE_SERVICES\" > /tmp/tc-hook-post; echo hook-secret-output' > /etc/tc-docker/hooks/web/post-update; chmod 755 /etc/tc-docker/hooks/web/post-update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\necho \"pre: $(cat /tmp/tc-hook-pre)\"; echo \"post: $(cat /tmp/tc-hook-post)\"",
+      "outputContains": [
+        "project web: updated",
+        "web: runs a new image",
+        "pre: web|/srv/tc-test/web|app",
+        "post: web|app",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "hook-secret-output"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A pre-update hook that exits non-zero skips the project, nothing is changed, and the exit code is in the reason",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'exit 3' > /etc/tc-docker/hooks/web/pre-update; chmod 755 /etc/tc-docker/hooks/web/pre-update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: skipped - the pre-update hook exited with 3",
+        "web: still runs the old image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "An update hook runs in place of the standard pull and up: it runs, the image is unchanged because it did nothing, and the run counts as updated",
+      "run": "tc-test-clean >/dev/null; tc-test-win in; rm -f /tmp/tc-hook-*\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'echo ran > /tmp/tc-hook-update; exit 0' > /etc/tc-docker/hooks/web/update; chmod 755 /etc/tc-docker/hooks/web/update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\necho \"update hook: $(cat /tmp/tc-hook-update)\"",
+      "outputContains": [
+        "project web: updated - services changed: none",
+        "web: still runs the old image",
+        "update hook: ran",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "An update hook that exits non-zero is a failed update: rolled back",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'exit 1' > /etc/tc-docker/hooks/web/update; chmod 755 /etc/tc-docker/hooks/web/update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: rolled back - the update hook exited with 1",
+        "web: still runs the old image",
+        "exit 1"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A post-update hook that exits non-zero is a failed verification: the new image was running, and is rolled back",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'exit 4' > /etc/tc-docker/hooks/web/post-update; chmod 755 /etc/tc-docker/hooks/web/post-update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n",
+      "outputContains": [
+        "project web: rolled back - the post-update hook exited with 4",
+        "web: still runs the old image",
+        "exit 1"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A hook that is not root-only is refused and the project skipped, with the reason: writable by group, then a directory above it writable by others, then a symlink; the hook never ran",
+      "run": "tc-test-clean >/dev/null; tc-test-win in; rm -f /tmp/tc-hook-*\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web; printf '#!/bin/sh\\n%s\\n' 'echo ran > /tmp/tc-hook-pre' > /etc/tc-docker/hooks/web/pre-update; chmod 755 /etc/tc-docker/hooks/web/pre-update\nchmod 775 /etc/tc-docker/hooks/web/pre-update; tc-test-run\nchmod 755 /etc/tc-docker/hooks/web/pre-update; chmod 777 /etc/tc-docker/hooks/web; tc-test-run\nchmod 755 /etc/tc-docker/hooks/web; mv /etc/tc-docker/hooks/web/pre-update /root/pre-update-real; ln -s /root/pre-update-real /etc/tc-docker/hooks/web/pre-update; tc-test-run\nrm -f /root/pre-update-real\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\n[ -e /tmp/tc-hook-pre ] && echo 'the hook ran' || echo 'the hook did not run'",
+      "outputContains": [
+        "the pre-update hook is refused: /etc/tc-docker/hooks/web/pre-update can be written by group or others",
+        "the pre-update hook is refused: /etc/tc-docker/hooks/web can be written by group or others",
+        "the pre-update hook is refused: it is a symlink",
+        "web: still runs the old image",
+        "the hook did not run"
+      ],
+      "outputNotContains": [
+        "the hook ran"
+      ],
+      "timeoutSeconds": 400
+    },
+    {
+      "type": "command",
+      "label": "A recognised database on a version tag: dumped before the update, root-only, the old dumps trimmed to the number kept, the project updated, and the credential in no output (run through the systemd service, so its journal is checked too)",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img postgres 16  >/dev/null\nmkdir -p /srv/tc-test/db; cat > /srv/tc-test/db/compose.yaml <<'EOF'\nservices:\n  pg:\n    image: tc-registry.test:5055/postgres:16\n    labels:\n      tc.check.exec: \"test -f /ok\"\n    environment:\n      POSTGRES_PASSWORD: \"sekrit-dont-print-7413\"\n      POSTGRES_USER: \"tcuser\"\nEOF\ntc-test-up db >/dev/null\ntc-test-img-id db-pg-1 > /tmp/tc-before-db\ntc-test-img postgres 16  >/dev/null\nmkdir -p /var/backups/tc-docker/db; for n in 1 2 3; do echo old > /var/backups/tc-docker/db/pg-$n.sql.gz; done\nsystemctl start tc-docker-update.service; echo \"service result: $(systemctl show -p Result --value tc-docker-update.service)\"\n[ \"$(cat /tmp/tc-before-db)\" != \"$(tc-test-img-id db-pg-1)\" ] && echo \"db: runs a new image\" || echo \"db: still the old image\"\nstat -c '%a %U %n' /var/backups/tc-docker /var/backups/tc-docker/db\nls /var/backups/tc-docker/db | sed 's/-[0-9]*\\./-N./' | sort | uniq -c\n[ -e /var/backups/tc-docker/db/pg-1.sql.gz ] && echo 'oldest dump kept' || echo 'oldest dump trimmed'\nf=$(ls /var/backups/tc-docker/db/pg-[0-9][0-9][0-9][0-9]*.sql.gz | head -n 1); stat -c '%a %U' $f; zcat $f | head -n 1\necho \"secret in the journal: $(journalctl -u tc-docker-update --no-pager | grep -c sekrit-dont-print-7413)\"; journalctl -u tc-docker-update --no-pager | grep 'project db'",
+      "outputContains": [
+        "service result: success",
+        "db: runs a new image",
+        "3 pg-N.sql.gz",
+        "700 root /var/backups/tc-docker",
+        "700 root /var/backups/tc-docker/db",
+        "oldest dump trimmed",
+        "600 root",
+        "-- dump of every database",
+        "secret in the journal: 0",
+        "project db: updated"
+      ],
+      "outputNotContains": [
+        "sekrit-dont-print-7413"
+      ],
+      "timeoutSeconds": 400
+    },
+    {
+      "type": "command",
+      "label": "A failing dump skips the project: nothing changed, the dump tool's own messages (and the password they carry) are not shown",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img postgres 16 faildump >/dev/null\nmkdir -p /srv/tc-test/db; cat > /srv/tc-test/db/compose.yaml <<'EOF'\nservices:\n  pg:\n    image: tc-registry.test:5055/postgres:16\n    labels:\n      tc.check.exec: \"test -f /ok\"\n    environment:\n      POSTGRES_PASSWORD: \"sekrit-dont-print-7413\"\nEOF\ntc-test-up db >/dev/null\ntc-test-img-id db-pg-1 > /tmp/tc-before-db\ntc-test-img postgres 16 faildump >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-db)\" = \"$(tc-test-img-id db-pg-1)\" ] && echo \"db: still runs the old image\" || echo \"db: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} db-pg-1)\" = true ] && echo \"db: running\"\nls /var/backups/tc-docker/db 2>&1 | head -n 3",
+      "outputContains": [
+        "project db: skipped - the database dump of pg failed (exit 1), so nothing was changed",
+        "db: still runs the old image",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "sekrit-dont-print-7413",
+        "FAILING"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Rollback tags older than the keep period are removed and a current one is left alone",
+      "run": "tc-test-clean >/dev/null; tc-test-img web 1.0 >/dev/null; docker pull -q tc-registry.test:5055/web:1.0 >/dev/null; now=$(date +%s); docker tag tc-registry.test:5055/web:1.0 tc-rollback/old-svc:$((now - 8 * 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/new-svc:$((now - 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/ancient-svc:$((now - 90 * 86400))\ntc-test-win in; tc-test-run\ndocker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-rollback/' | sed 's/:.*//' | sort",
+      "outputContains": [
+        "Rollback tags removed (older than 7 days): 2",
+        "tc-rollback/new-svc"
+      ],
+      "outputNotContains": [
+        "tc-rollback/old-svc",
+        "tc-rollback/ancient-svc"
+      ],
+      "timeoutSeconds": 200
+    },
+    {
+      "type": "command",
+      "label": "Two overlapping runs: the second exits at once without touching anything (the status file is as it was)",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run >/dev/null; rm -f /tmp/tc-hold; (flock /run/tc-docker-update.lock sleep 25 &) ; sleep 2\nmd5sum /var/lib/tc-docker/update-status > /tmp/tc-st; tc-test-img web 1.0 >/dev/null; tc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\nmd5sum -c /tmp/tc-st; sleep 24",
+      "outputContains": [
+        "Another run is in progress; this one did nothing",
+        "web: still runs the old image",
+        "update-status: OK",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "project web"
+      ],
+      "timeoutSeconds": 200
+    },
+    {
+      "type": "command",
+      "label": "The window margin: a project is not started with less than 20 minutes of the window left, the status counts the window as one the update waited through, and a second run in it counts nothing more",
+      "run": "tc-test-clean >/dev/null; tc-test-win short\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run; tc-test-run >/dev/null\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"; [ \"$(docker inspect -f {{.State.Running}} web-app-1)\" = true ] && echo \"web: running\"\ngrep '^project' /var/lib/tc-docker/update-status | awk -F'\\t' '{ print $2, $4, $6, ($7 ~ /^[0-9]{8}@1$/ ? \"window id ok\" : $7) }'",
+      "outputContains": [
+        "project web: skipped - less than 20 minutes of the window are left",
+        "web: still runs the old image",
+        "web skipped 1 window id ok",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Docker stopped: the updater says so, runs no docker command, and Docker is left stopped; so is the timer's service, which needs Docker already running",
+      "run": "tc-test-clean >/dev/null; tc-test-win in; systemctl stop docker.service; echo \"before: $(systemctl is-active docker.service) / socket $(systemctl is-active docker.socket)\"\ntc-test-run\nsystemctl start tc-docker-update.service 2>&1 | head -n 2; echo \"service started: $?\"\necho \"after: $(systemctl is-active docker.service)\"",
+      "outputContains": [
+        "before: inactive / socket active",
+        "Docker is not running",
+        "Docker was left stopped",
+        "exit 0",
+        "after: inactive"
+      ],
+      "timeoutSeconds": 200
+    },
+    {
+      "type": "runComponent",
+      "label": "Apply with usrRunNow yes while Docker is stopped: nothing is run (exit 3) and Docker is left stopped",
+      "expectExitCode": 3,
+      "variables": {
+        "usrRunNow": "yes"
+      },
+      "outputContains": [
+        "Docker is not running",
+        "not run, and Docker was left stopped"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Docker started again, and still stopped before that",
+      "run": "echo \"stopped until now: $(systemctl is-active docker.service)\"; systemctl start docker.service; sleep 3; docker info >/dev/null && echo 'Docker answers again'",
+      "outputContains": [
+        "stopped until now: inactive",
+        "Docker answers again"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "type": "runComponent",
+      "label": "usrRunNow yes and dryrun through the component: a dry run shows what it would do",
+      "variables": {
+        "usrRunNow": "dryrun"
+      },
+      "outputContains": [
+        "Dry run: nothing is changed",
+        "Docker image updates: done"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No credential or hook output reached any output of any run (the combined log of every updater run in these steps)",
+      "run": "echo \"secret in the log: $(grep -c sekrit-dont-print-7413 /tmp/tc-test-all.log)\"; echo \"hook output in the log: $(grep -c hook-secret-output /tmp/tc-test-all.log)\"; echo \"log lines: $(wc -l < /tmp/tc-test-all.log)\"",
+      "outputContains": [
+        "secret in the log: 0",
+        "hook output in the log: 0",
+        "log lines: "
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Cleanup",
+      "run": "tc-test-clean; tc-test-reg stop; echo done",
+      "outputContains": [
+        "done"
+      ]
+    }
+  ]
+}

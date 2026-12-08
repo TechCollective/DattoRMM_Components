@@ -59,7 +59,7 @@ them; where the two differ, the README wins.
 
 | Guide | Covers |
 |---|---|
-| [`docs/docker.md`](docs/docker.md) | The six Docker components for Linux hosts: the expected-containers list, the weekly prune, `daemon.json` limits, and the three monitors |
+| [`docs/docker.md`](docs/docker.md) | The nine Docker components for Linux hosts: the expected-containers list, the weekly prune, `daemon.json` limits, the image updater, and the five monitors |
 
 ## This is a partial mirror
 

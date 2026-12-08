@@ -31,7 +31,7 @@
 
 set -u
 
-# >>> tc-docker result: identical in the Containers, Health, Images and Services monitors; change them together.
+# >>> tc-docker result: identical in the Containers, Health, Images, Services and Newer Image Versions monitors; change them together.
 # The one result a run prints, as Datto reads it: <-Start Result->, one STATUS=
 # line, <-End Result->, on every way out. With an exit code that is not 0, and
 # only then, the lines diag collected follow as the diagnostic block.
@@ -156,7 +156,7 @@ RUN_DEADLINE=$(( START + RUN_LIMIT ))
 
 # ---------------------------------------------------------------- bounded docker
 
-# >>> tc-docker bounded: identical in the Containers, Health, Images and Services monitors; change them together.
+# >>> tc-docker bounded: identical in the Containers, Health, Images, Services and Newer Image Versions monitors; change them together.
 # Runs $1 (shell code) in a new bash under timeout(1), with the rest of the
 # arguments as $1..., and returns its exit status: 124 or 137 when it was still
 # running DOCKER_TIMEOUT seconds after the monitor started. timeout(1) puts the
@@ -223,7 +223,7 @@ tc_docker_running() {
 }
 # <<< tc-docker running
 
-# >>> tc-docker state: identical in the prune and in the Containers, Health, Images and Services monitors; change them together.
+# >>> tc-docker state: identical in the prune, the Containers, Health, Images, Services and Newer Image Versions monitors and the image updater; change them together.
 # The one directory the tc-docker components keep state in, and the one way a
 # file in it is written. tc_state_write NAME CONTENT replaces
 # $TC_STATE_DIR/NAME with CONTENT, exactly as given. The new file is made in
@@ -277,7 +277,7 @@ tc_state_write() {  # name, content
 }
 # <<< tc-docker state
 
-# >>> tc-docker monitor state: identical in the Health, Images and Services monitors; change them together.
+# >>> tc-docker monitor state: identical in the Health, Images, Services and Newer Image Versions monitors and the image updater; change them together.
 # tc_state_read NAME prints state file NAME from $TC_STATE_DIR (the tc-docker
 # state block), and only when it can be this monitor's own: the directory is a
 # real directory (not a symlink) owned by root, and the file a regular file
