@@ -224,6 +224,7 @@ set -u
 umask 022
 
 RUN_NOW=0; DRY=0
+echo "tc-docker-update version $TC_UPDATE_VERSION"
 for a in "$@"; do
     case "$a" in
         --run-now) RUN_NOW=1 ;;
@@ -231,7 +232,6 @@ for a in "$@"; do
         *) echo "usage: tc-docker-update [--run-now | --dry-run]"; exit 2 ;;
     esac
 done
-echo "tc-docker-update version $TC_UPDATE_VERSION"
 
 CONF=/etc/default/tc-docker-update
 HOOKS_DIR=/etc/tc-docker/hooks

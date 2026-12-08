@@ -69,6 +69,8 @@ tar -C "$r" -c . | docker import --change "LABEL tc.nonce=$(date +%s%N)" --chang
 rm -rf "$r"
 docker push -q "$ref" >/dev/null || echo "PUSH FAILED: $ref"
 docker image inspect -f "$ref {{json .RepoDigests}}" "$ref"
+# a later compose up pulls it, so the image a container runs keeps its registry digest when the tag moves
+docker rmi "$ref" >/dev/null 2>&1
 EOF
 cat > /usr/local/bin/tc-test-up <<'EOF'
 #!/bin/bash
