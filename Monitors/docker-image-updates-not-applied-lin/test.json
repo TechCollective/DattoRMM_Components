@@ -1,0 +1,266 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "On a runner with Docker and systemd, with the updater's status file written by hand in the documented format and a stand-in updater script and timer: the updater not installed is healthy, exit 0; installed with the status file missing is an alert that says so; a window, projects that are current, updated or skipped, and a project waiting exactly N windows are healthy; more than N windows alerts naming the project (usrMaxWaitingWindows 3 by default, 0 and 4 tried); no window (the updater line says no) alerts naming the window; a project rolled back, or whose rollback failed, alerts naming the project and the reason; an inactive timer alerts; an updater below usrMinUpdaterVersion, or with no readable version, alerts, one at the minimum does not; a status file that is a symlink, not root-owned, not a regular file, in a directory that is not root-owned, with no updater line, or with lines that are not in the documented format is said in the status and is never healthy; invalid input is refused with Check could not run; a run changes nothing under /var/lib/tc-docker, /etc/tc-docker, the updater script or its units; Docker stopped is healthy and left stopped, no docker command with Docker's socket present alerts, no Docker at all is healthy, and a docker that never answers gives Docker did not answer inside 60 seconds.",
+  "variables": {},
+  "steps": [
+    {
+      "type": "command",
+      "label": "Shared blocks and header: the result, bounded, running, state and monitor state blocks are carried once each, the shared ones name this monitor, and the opening comment is short and points to the README",
+      "run": "f=Monitors/docker-image-updates-not-applied-lin/docker-image-updates-not-applied-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state'; do echo \"tc-docker $b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b$\" $f) end\"; done; echo \"names this monitor: $(grep -c '^# >>> tc-docker \\(result\\|bounded\\|state\\|monitor state\\): .*Image Updates Not Applied monitors' $f)\"; n=$(awk 'NR > 1 && /^#/ { n++; next } NR > 1 { exit } END { print n + 0 }' \"$f\"); [ \"$n\" -ge 10 ] && [ \"$n\" -le 35 ] && echo 'header is 35 lines or fewer'; awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' \"$f\" | grep -c '^# https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-image-updates-not-applied-lin$' | sed 's/^/points to its README: /'; echo \"writes to the state directory: $(sed '/^# >>> tc-docker state: /,/^# <<< tc-docker state$/d' $f | grep -v '^ *#' | grep -c 'tc_state_write')\" ",
+      "outputContains": [
+        "tc-docker result: 1 start, 1 end",
+        "tc-docker bounded: 1 start, 1 end",
+        "tc-docker running: 1 start, 1 end",
+        "tc-docker state: 1 start, 1 end",
+        "tc-docker monitor state: 1 start, 1 end",
+        "names this monitor: 4",
+        "header is 35 lines or fewer",
+        "points to its README: 1",
+        "writes to the state directory: 0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Test helpers: tc-test-run (the monitor as the harness runs it), tc-test-status (writes a status file by hand), tc-test-install (a stand-in updater script and its timer), tc-test-dstate",
+      "run": "set -e\nM=\"$PWD/Monitors/docker-image-updates-not-applied-lin/docker-image-updates-not-applied-lin.sh\"\ntest -f \"$M\"\ncat > /usr/local/bin/tc-test-run <<'EOF'\n#!/bin/bash\n# tc-test-run [VAR=value...]: run the monitor as the harness does (a clean environment and the\n# agent's root PATH); print its output and its exit code.\nenv -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \"$@\" /bin/bash \"@MONITOR@\"\necho \"exit $?\"\nexit 0\nEOF\nsed -i \"s|@MONITOR@|$M|\" /usr/local/bin/tc-test-run\ncat > /usr/local/bin/tc-test-status <<'EOF'\n#!/bin/bash\n# tc-test-status LINE...: write the updater's status file by hand, one argument per line\n# (\\t is a tab), root-owned, mode 600.\nmkdir -p /var/lib/tc-docker; chmod 700 /var/lib/tc-docker\nrm -f /var/lib/tc-docker/update-status\nfor l in \"$@\"; do printf '%b\\n' \"$l\"; done > /var/lib/tc-docker/update-status\nchown 0:0 /var/lib/tc-docker/update-status; chmod 600 /var/lib/tc-docker/update-status\nEOF\ncat > /usr/local/bin/tc-test-install <<'EOF'\n#!/bin/bash\n# tc-test-install VERSION: a stand-in updater script stamped VERSION, and its timer, started.\nprintf '%s\\n' '#!/bin/bash' \"TC_UPDATE_VERSION=$1\" 'exit 0' > /usr/local/sbin/tc-docker-update\nchmod 755 /usr/local/sbin/tc-docker-update\nprintf '%s\\n' '[Service]' 'Type=oneshot' 'ExecStart=/bin/true' > /etc/systemd/system/tc-docker-update.service\nprintf '%s\\n' '[Timer]' 'OnCalendar=yearly' '[Install]' 'WantedBy=timers.target' > /etc/systemd/system/tc-docker-update.timer\nsystemctl daemon-reload\nsystemctl start tc-docker-update.timer\necho \"timer: $(systemctl is-active tc-docker-update.timer)\"\nEOF\ncat > /usr/local/bin/tc-test-dstate <<'EOF'\n#!/bin/bash\necho \"$1: systemctl is-active docker.service docker.socket -> $(systemctl is-active docker.service docker.socket | paste -sd' ')\"\nEOF\nchmod 755 /usr/local/bin/tc-test-run /usr/local/bin/tc-test-status /usr/local/bin/tc-test-install /usr/local/bin/tc-test-dstate\necho \"helpers installed for $M\"",
+      "outputContains": [
+        "helpers installed for"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Updater not installed (no script, no timer unit): healthy, exit 0, nothing written",
+      "run": "rm -f /usr/local/sbin/tc-docker-update /etc/systemd/system/tc-docker-update.*; rm -f /var/lib/tc-docker/update-status; tc-test-run; test ! -e /var/lib/tc-docker/update-status && echo 'no status file made'",
+      "outputContains": [
+        "The image updater is not installed on this host",
+        "exit 0",
+        "no status file made"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Installed (version 1, timer active), status file missing: alert that says so, not silent health",
+      "run": "tc-test-install 1; tc-test-run",
+      "outputContains": [
+        "timer: active",
+        "status file not usable:",
+        "does not exist",
+        "exit 1"
+      ],
+      "outputNotContains": [
+        "Image updater healthy"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Everything in order: a window, two projects, one waiting exactly 3 windows (the default N): healthy, exit 0",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\tshop\\t1700000000\\tupdated\\tservices changed: web\\t0\\t-' 'project\\twiki\\t1700000000\\tskipped\\ta container is labelled tc.update=manual\\t3\\t20261201@1' '# a comment' ''; tc-test-run",
+      "outputContains": [
+        "Image updater healthy: version 1, timer active, window configured, 2 project(s)",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "Image updates not applied"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A project waiting through 4 windows (more than the default 3): alert naming the project and the count",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\twiki\\t1700000000\\tskipped\\ta container is labelled tc.update=manual\\t4\\t20261201@1'; tc-test-run",
+      "outputContains": [
+        "Image updates not applied: project wiki: update waiting through 4 windows (more than 3)",
+        "WAITING  wiki: 4 windows",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The same file with usrMaxWaitingWindows 4 (at N: no alert) and 3 (alert); 0 alerts on any wait",
+      "run": "tc-test-run usrMaxWaitingWindows=4; tc-test-run usrMaxWaitingWindows=3 | grep -c 'waiting through 4 windows (more than 3)' | sed 's/^/at 3: alerts: /'; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\twiki\\t1700000000\\tskipped\\twaiting\\t1\\t20261201@1'; tc-test-run usrMaxWaitingWindows=0 | grep -o 'waiting through 1 windows (more than 0)'",
+      "outputContains": [
+        "Image updater healthy",
+        "at 3: alerts: 1",
+        "waiting through 1 windows (more than 0)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Installed with no window (the updater line says no): alert that names the missing window",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tno\\tno window configured' 'project\\tshop\\t1700000000\\tcurrent\\tup to date\\t0\\t-'; tc-test-run",
+      "outputContains": [
+        "Image updates not applied: no update window is configured",
+        "NO WINDOW",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A project rolled back, and one whose rollback failed: alert naming each project and the reason",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\tshop\\t1700000000\\trolled back\\tservice check web failed after the update\\t1\\t20261201@1' 'project\\tblog\\t1700000000\\trollback failed\\ta person must look at it\\t1\\t20261201@1' 'project\\twiki\\t1700000000\\tcurrent\\tup to date\\t0\\t-'; tc-test-run",
+      "outputContains": [
+        "project shop: rolled back (service check web failed after the update)",
+        "project blog: rollback failed (a person must look at it)",
+        "PROJECT  shop: rolled back - service check web failed after the update",
+        "exit 1"
+      ],
+      "outputNotContains": [
+        "project wiki"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Timer inactive: alert",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; systemctl stop tc-docker-update.timer; tc-test-run; systemctl start tc-docker-update.timer",
+      "outputContains": [
+        "tc-docker-update.timer is not active",
+        "TIMER",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Installed updater older than the minimum (version 1, usrMinUpdaterVersion 2): alert; at the minimum: healthy; a stamp that is not a number, and none: alert",
+      "run": "tc-test-run usrMinUpdaterVersion=2; tc-test-run usrMinUpdaterVersion=1 | grep -o 'Image updater healthy'; tc-test-install 007 >/dev/null; tc-test-run usrMinUpdaterVersion=7 | grep -o 'Image updater healthy: version 7'; printf '%s\\n' '#!/bin/bash' 'TC_UPDATE_VERSION=x' > /usr/local/sbin/tc-docker-update; tc-test-run | grep -o 'installed updater has no readable version'; printf '%s\\n' '#!/bin/bash' > /usr/local/sbin/tc-docker-update; tc-test-run | grep -o 'installed updater has no readable version'; tc-test-install 1 >/dev/null",
+      "outputContains": [
+        "installed updater is version 1, older than 2",
+        "OLD UPDATER",
+        "Image updater healthy",
+        "Image updater healthy: version 7",
+        "installed updater has no readable version"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Status file not in the documented format: no updater line, a bad project line, a result that is not one of the five, an extra field",
+      "run": "tc-test-status 'garbage'; tc-test-run | grep -o 'status file has no valid updater line (not in the documented format)'; tc-test-status '# only a comment'; tc-test-run | grep -o 'status file has no valid updater line'; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\tshop\\tnot-a-number\\tcurrent\\tx\\t0\\t-' 'project\\tblog\\t1700000000\\texploded\\tx\\t0\\t-' 'updater\\t1\\t1700000000\\tyes\\tran\\textra'; tc-test-run",
+      "outputContains": [
+        "status file has no valid updater line (not in the documented format)",
+        "status file has no valid updater line",
+        "status file has 3 line(s) not in the documented format",
+        "exit 1"
+      ],
+      "outputNotContains": [
+        "Image updater healthy"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Status file a symlink, not root-owned, not a regular file, or its directory not root-owned: each said in the status; the symlink's target is not read",
+      "run": "set -e; printf '%s\\n' 'updater\\t1\\t1700000000\\tyes\\tran' > /var/tmp/tc-real-status; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; rm /var/lib/tc-docker/update-status; ln -s /var/tmp/tc-real-status /var/lib/tc-docker/update-status; tc-test-run | grep -o 'update-status is a symlink'; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; chown 12345:12345 /var/lib/tc-docker/update-status; tc-test-run | grep -o 'update-status is not owned by root'; rm /var/lib/tc-docker/update-status; mkdir /var/lib/tc-docker/update-status; tc-test-run | grep -o 'update-status is not a regular file'; rmdir /var/lib/tc-docker/update-status; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; chown 12345:12345 /var/lib/tc-docker; tc-test-run | grep -o '/var/lib/tc-docker is not owned by root'; chown 0:0 /var/lib/tc-docker; tc-test-run | grep -o 'Image updater healthy'",
+      "outputContains": [
+        "update-status is a symlink",
+        "update-status is not owned by root",
+        "update-status is not a regular file",
+        "/var/lib/tc-docker is not owned by root",
+        "Image updater healthy"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A status file whose last line has no newline: that last line is still read (a rolled-back project at the end alerts)",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; printf 'project\\tshop\\t1700000000\\trolled back\\tno newline at the end\\t1\\t20261201@1' >> /var/lib/tc-docker/update-status; [ \"$(tail -c 1 /var/lib/tc-docker/update-status)\" = 1 ] && echo 'file ends without a newline'; tc-test-run",
+      "outputContains": [
+        "file ends without a newline",
+        "project shop: rolled back (no newline at the end)",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Invalid input is refused with Check could not run, naming the variable",
+      "run": "tc-test-run usrMaxWaitingWindows=abc; tc-test-run usrMaxWaitingWindows=1000; tc-test-run usrMaxWaitingWindows=-1; tc-test-run usrMinUpdaterVersion=0; tc-test-run usrMinUpdaterVersion=1.5; tc-test-run 'usrMinUpdaterVersion=$(id)'",
+      "outputContains": [
+        "Check could not run: usrMaxWaitingWindows must be a whole number from 0 to 999 (got 'abc')",
+        "Check could not run: usrMaxWaitingWindows must be a whole number from 0 to 999 (got '1000')",
+        "Check could not run: usrMaxWaitingWindows must be a whole number from 0 to 999 (got '-1')",
+        "Check could not run: usrMinUpdaterVersion must be a whole number from 1 to 9999 (got '0')",
+        "Check could not run: usrMinUpdaterVersion must be a whole number from 1 to 9999 (got '1.5')",
+        "got '$(id)'"
+      ],
+      "outputNotContains": [
+        "uid="
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid input through the harness: exit 1 and one result block",
+      "variables": {
+        "usrMaxWaitingWindows": "many"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "Check could not run: usrMaxWaitingWindows"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Reads only: the state directory, the updater script and the unit files are byte for byte the same after a healthy run and an alerting one",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran'; s() { find /var/lib/tc-docker /etc/tc-docker /usr/local/sbin/tc-docker-update /etc/systemd/system/tc-docker-update.timer -type f -exec sha256sum {} + 2>/dev/null | sort; find /var/lib/tc-docker -printf '%p %m %u %T@\\n' | sort; }; s > /var/tmp/tc-before; tc-test-run >/dev/null; tc-test-status 'updater\\t1\\t1700000000\\tyes\\tran' 'project\\tshop\\t1700000000\\trolled back\\tx\\t1\\t20261201@1'; s > /var/tmp/tc-before; tc-test-run | grep -o 'Image updates not applied'; s > /var/tmp/tc-after; cmp /var/tmp/tc-before /var/tmp/tc-after && echo 'nothing changed by a run'",
+      "outputContains": [
+        "Image updates not applied",
+        "nothing changed by a run"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Docker stopped (docker.service stopped, socket still listening): healthy, exit 0, and Docker stays stopped",
+      "run": "tc-test-status 'updater\\t1\\t1700000000\\tno\\tno window configured'; systemctl stop docker.service; tc-test-dstate stopped; tc-test-run; tc-test-dstate after",
+      "outputContains": [
+        "stopped: systemctl is-active docker.service docker.socket -> inactive active",
+        "Docker is stopped (docker.service is inactive); the updater runs only while it is running",
+        "exit 0",
+        "after: systemctl is-active docker.service docker.socket -> inactive active"
+      ],
+      "outputNotContains": [
+        "Image updates not applied"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Docker back; then no docker command with Docker's socket there: alert, as the other Docker monitors do",
+      "run": "systemctl start docker.service; for i in $(seq 30); do docker info >/dev/null 2>&1 && break; sleep 1; done; tc-test-dstate back; real=$(command -v docker); echo \"$real\" > /var/tmp/tc-docker-real; mv \"$real\" /var/tmp/tc-docker-cli.moved; hash -r; tc-test-run",
+      "outputContains": [
+        "back: systemctl is-active docker.service docker.socket -> active active",
+        "Docker appears to be installed but no docker command was found",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No docker command and no daemon (socket and unit gone): healthy, exit 0, Docker not installed",
+      "run": "set -e; systemctl stop docker.socket docker.service; f=$(systemctl show docker.service -p FragmentPath --value); test -f \"$f\"; echo \"$f\" > /var/tmp/tc-unit-path; mv \"$f\" /var/tmp/tc-docker.service.moved; if [ -d /etc/systemd/system/docker.service.d ]; then mv /etc/systemd/system/docker.service.d /var/tmp/tc-docker.service.d.moved; fi; if [ -e /etc/init.d/docker ]; then mv /etc/init.d/docker /var/tmp/tc-initd-docker.moved; fi; systemctl daemon-reload; rm -f /var/run/docker.sock; tc-test-run",
+      "outputContains": [
+        "Docker is not installed on this host; nothing to check",
+        "exit 0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Docker put back (client, unit, socket) so the rest of the run has it",
+      "run": "set -e; mv /var/tmp/tc-docker-cli.moved \"$(cat /var/tmp/tc-docker-real)\"; mv /var/tmp/tc-docker.service.moved \"$(cat /var/tmp/tc-unit-path)\"; if [ -d /var/tmp/tc-docker.service.d.moved ]; then mv /var/tmp/tc-docker.service.d.moved /etc/systemd/system/docker.service.d; fi; if [ -e /var/tmp/tc-initd-docker.moved ]; then mv /var/tmp/tc-initd-docker.moved /etc/init.d/docker; fi; systemctl daemon-reload; systemctl reset-failed docker.service docker.socket 2>/dev/null || true; systemctl start docker.socket docker.service; hash -r; tc-test-dstate restored; docker info >/dev/null && echo 'docker answers'",
+      "outputContains": [
+        "restored: systemctl is-active docker.service docker.socket -> active active",
+        "docker answers"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Docker present but not answering (a shim that hangs, and ignores TERM): the monitor gives up inside 60 seconds, exit 1, Docker did not answer",
+      "run": "set -e; real=$(command -v docker); printf '%s\\n' '#!/bin/sh' \"if [ \\\"\\$1\\\" = info ]; then trap '' TERM; sleep 600; fi\" \"exec $real \\\"\\$@\\\"\" > /usr/local/sbin/docker; chmod 755 /usr/local/sbin/docker; hash -r; t0=$(date +%s); tc-test-run; echo \"took $(( $(date +%s) - t0 )) seconds\"; rm -f /usr/local/sbin/docker; hash -r",
+      "outputContains": [
+        "Check could not run: Docker did not answer within 40 seconds",
+        "exit 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Clean up: the stand-in updater, its units, the status file and the test helpers",
+      "run": "systemctl stop tc-docker-update.timer; rm -f /usr/local/sbin/tc-docker-update /etc/systemd/system/tc-docker-update.* /var/lib/tc-docker/update-status /var/tmp/tc-real-status; systemctl daemon-reload; rm -f /usr/local/bin/tc-test-*; echo cleaned",
+      "outputContains": [
+        "cleaned"
+      ]
+    }
+  ]
+}
