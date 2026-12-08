@@ -512,8 +512,8 @@
     },
     {
       "type": "command",
-      "label": "The registry asks for a Basic login nobody has",
-      "run": "rm -f /tmp/tc-test-registry-5055/bearer; echo 'tc-user:tc-not-a-real-password' > /tmp/tc-test-registry-5055/htpasswd; echo on",
+      "label": "The registry asks for a Basic login nobody has, and the cache is emptied (an older list would be used instead of a refusal)",
+      "run": "rm -f /var/lib/tc-docker/image-tags.tsv /tmp/tc-test-registry-5055/bearer; echo 'tc-user:tc-not-a-real-password' > /tmp/tc-test-registry-5055/htpasswd; echo on",
       "outputContains": [
         "on"
       ]
