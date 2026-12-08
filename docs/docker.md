@@ -1,15 +1,15 @@
 # Docker on Linux hosts: the components and how they fit
 
 This guide is for a technician setting up or looking after a Linux host that
-runs Docker. It explains what each of our six Docker components does, how they
+runs Docker. It explains what each of our seven Docker components does, how they
 depend on each other, the order to set them up in, and what you should expect
 to see once they are running.
 
 It is an overview. **Each component's own README is the reference** for its
 input variables, exit codes and edge cases, and it wins wherever this guide is
-less exact. Links to all six are in the next section.
+less exact. Links to all seven are in the next section.
 
-## The six components
+## The seven components
 
 | Component | Kind | What it is for |
 |---|---|---|
@@ -19,10 +19,11 @@ less exact. Links to all six are in the next section.
 | [Docker - Containers Differ From Expected [Lin]](../Monitors/docker-containers-differ-from-expected-lin/) | Monitor | Alerts when an **expected container is stopped or gone**, a stopped container is **about to be pruned**, the list has **gone unreviewed**, or the host's prune is **out of date** |
 | [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | Monitor | Alerts on **unhealthy, restart-looping, out-of-memory, crashed or resource-hungry** containers |
 | [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | Monitor | Alerts when a running container's **image is behind** what its tag now points to in the registry |
+| [Docker - Services Not Responding [Lin]](../Monitors/docker-services-not-responding-lin/) | Monitor | Alerts when a running container's **published port, Traefik route or recognised database stops answering**; it works out what to check from what Docker says about each container |
 
-The last three are monitors and the first three are scripts you run as jobs.
+The first three are scripts you run as jobs and the last four are monitors.
 
-All six are safe to target at every Linux device: on a host without Docker
+All seven are safe to target at every Linux device: on a host without Docker
 they exit 0 and change nothing.
 
 ## How they fit together
@@ -111,7 +112,7 @@ Docker host first, then one client device, then everyone.
 
 ### 1. Put the components in Datto
 
-Create or update all six components from this repo; each README's
+Create or update all seven components from this repo; each README's
 *Installing it in Datto* section has the name, category, description, timeout
 and input variables. Record the UID Datto assigns to each one, by pull request
 (see [`tools/README.md`](../tools/README.md)).
@@ -184,6 +185,7 @@ variables:
 | [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | 5 minutes | A CPU or memory breach alerts after 2 runs in a row (about 10 minutes); unhealthy, restart-looping, out-of-memory and crashed containers alert on the first run that sees them |
 | [Docker - Containers Differ From Expected [Lin]](../Monitors/docker-containers-differ-from-expected-lin/) | 30 minutes | Needs the expected list the weekly job creates |
 | [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | 5 minutes | Registry answers are cached for 12 hours, so a short interval does not add registry traffic. Needs the `docker-buildx-plugin` package on the host |
+| [Docker - Services Not Responding [Lin]](../Monitors/docker-services-not-responding-lin/) | Monitor | Alerts when a running container's **published port, Traefik route or recognised database stops answering**; it works out what to check from what Docker says about each container |
 
 All three have a 120-second timeout.
 

@@ -25,8 +25,9 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATEGORIES = ("Applications", "Scripts", "Monitors")
 START = re.compile(r"^# >>> ([^:]+?)\s*(:.*)?$")
-ONE_COPY_OK = {"tc-docker registry"}   # blocks not yet carried by a second component
 
+# until the image updater carries a second copy of each
+ONE_COPY_OK = {"tc-docker registry", "tc-docker service checks"}
 blocks = {}   # name -> [(file, line, text)]
 errors = []
 for cat in CATEGORIES:
