@@ -19,6 +19,7 @@ less exact. Links to all six are in the next section.
 | [Docker - Containers Differ From Expected [Lin]](../Monitors/docker-containers-differ-from-expected-lin/) | Monitor | Alerts when an **expected container is stopped or gone**, a stopped container is **about to be pruned**, the list has **gone unreviewed**, or the host's prune is **out of date** |
 | [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | Monitor | Alerts on **unhealthy, restart-looping, out-of-memory, crashed or resource-hungry** containers |
 | [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | Monitor | Alerts when a running container's **image is behind** what its tag now points to in the registry |
+| [Docker - Newer Image Versions Available [Lin]](../Monitors/docker-newer-image-versions-available-lin/) | Monitor | Reports containers on a pinned version tag or digest that have a **newer patch, minor or major version** in the registry, so a person can bump them; reports only unless set to alert. Independent of the others and never pulls |
 
 The last three are monitors and the first three are scripts you run as jobs.
 
