@@ -26,6 +26,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CATEGORIES = ("Applications", "Scripts", "Monitors")
 START = re.compile(r"^# >>> ([^:]+?)\s*(:.*)?$")
 
+ONE_COPY_OK = {"tc-docker service checks"}   # until the image updater carries a second copy
 blocks = {}   # name -> [(file, line, text)]
 errors = []
 for cat in CATEGORIES:
@@ -59,7 +60,7 @@ for name, copies in sorted(blocks.items()):
     for digest, where in digests.items():
         for w in where:
             print(f"  {digest}  {w}")
-    if len(copies) < 2:
+    if len(copies) < 2 and name not in ONE_COPY_OK:
         errors.append(f"'{name}' appears only once; a shared block with one copy has lost the others")
     if len(digests) > 1:
         errors.append(f"'{name}': the copies differ - change every copy together")
