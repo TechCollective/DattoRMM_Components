@@ -38,7 +38,9 @@ cat > /usr/local/bin/tc-test-img <<'EOF'
 #!/bin/bash
 # tc-test-img NAME TAG [bad|faildump]
 name=$1; tag=$2; flavour=${3:-}
-ref="tc-registry.test:5055/$name:$tag"
+# pushed under a second name of the same registry, so building a newer image never moves the
+# tag a running container's image has (and with it, its registry digest)
+ref="tc-push.test:5055/$name:$tag"
 r=$(mktemp -d); mkdir -p "$r/bin"; cp /bin/sleep "$r/bin/"
 cp "$(readlink -f /bin/sh)" "$r/bin/sh"
 for b in /bin/sleep "$(readlink -f /bin/sh)"; do
@@ -69,7 +71,6 @@ tar -C "$r" -c . | docker import --change "LABEL tc.nonce=$(date +%s%N)" --chang
 rm -rf "$r"
 docker push -q "$ref" >/dev/null || echo "PUSH FAILED: $ref"
 docker image inspect -f "$ref {{json .RepoDigests}}" "$ref"
-# a later compose up pulls it, so the image a container runs keeps its registry digest when the tag moves
 docker rmi "$ref" >/dev/null 2>&1
 EOF
 cat > /usr/local/bin/tc-test-up <<'EOF'
@@ -124,10 +125,12 @@ chmod 755 /usr/local/sbin/tc-test-registry /usr/local/bin/tc-test-*
 mkdir -p /etc/tc-test-pki; cd /etc/tc-test-pki
 openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=tc-test-ca -keyout ca.key -out ca.crt -addext basicConstraints=critical,CA:TRUE -addext keyUsage=critical,keyCertSign,cRLSign 2>/dev/null
 openssl req -newkey rsa:2048 -nodes -subj /CN=tc-registry.test -keyout registry.key -out registry.csr 2>/dev/null
-printf 'subjectAltName=DNS:tc-registry.test\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext
+printf 'subjectAltName=DNS:tc-registry.test,DNS:tc-push.test\nbasicConstraints=CA:FALSE\nextendedKeyUsage=serverAuth\n' > ext
 openssl x509 -req -in registry.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 2 -out registry.crt -extfile ext 2>/dev/null
 grep -q ' tc-registry.test$' /etc/hosts || echo '127.0.0.1 tc-registry.test' >> /etc/hosts
+grep -q ' tc-push.test$' /etc/hosts || echo '127.0.0.1 tc-push.test' >> /etc/hosts
 mkdir -p /etc/docker/certs.d/tc-registry.test:5055 && cp ca.crt /etc/docker/certs.d/tc-registry.test:5055/ca.crt
+mkdir -p /etc/docker/certs.d/tc-push.test:5055 && cp ca.crt /etc/docker/certs.d/tc-push.test:5055/ca.crt
 cp ca.crt /usr/local/share/ca-certificates/tc-test-ca.crt && update-ca-certificates >/dev/null 2>&1
 cd /
 docker ps -aq | xargs -r docker rm -f >/dev/null 2>&1 || true
