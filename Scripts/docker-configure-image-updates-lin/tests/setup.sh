@@ -118,6 +118,7 @@ cat > /usr/local/bin/tc-test-clean <<'EOF'
 #!/bin/bash
 docker rm -f $(docker ps -aq) >/dev/null 2>&1 || true
 for t in $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-rollback/'); do docker rmi "$t" >/dev/null 2>&1; done
+for t in $(docker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-registry.test:5055/'); do docker rmi -f "$t" >/dev/null 2>&1; done
 rm -rf /srv/tc-test /var/backups/tc-docker /etc/tc-docker/hooks/* /var/lib/tc-docker/update-status /var/lib/tc-docker/update-image-digests.tsv
 echo "clean"
 EOF
