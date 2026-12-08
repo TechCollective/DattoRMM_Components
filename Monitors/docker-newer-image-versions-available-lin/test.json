@@ -1,0 +1,638 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "On a runner with Docker and systemd, against two test registries (Host Maintenance's registry server with tags/list added, over HTTPS with a test CA at tc-registry.test, ports 5055 and 4290; tests/setup.sh and tests/registry.py). Every container is one tiny image under another name. Covered: same-shape newer patch, minor and major in their bands; a different shape or suffix never offered (a v prefix, the number of parts, -alpine); pre-releases ignored unless the running tag is one; a digest pin matched to its tag through the image's version label (and not when the label's tag has another digest, or there is no label); an unparseable tag, a registry that refuses tags/list and one with no such repository not comparable and never an alert; Warn exits 0 and names them; Alert exits 1 only for the chosen band and above, with the table in the diagnostic; both labels (tc.version.ignore, tc.version.max) and the host's ignore list; the tag-list cache used inside its lifetime and an older one used only when the registry rate limits; a rate-limit answer stops further lookups; the bearer handshake and a Basic login from config.json; a tag list in several pages; every invalid input refused naming the variable; TERM leaves one result block.",
+  "variables": {
+    "usrTagCacheDays": "0"
+  },
+  "steps": [
+    {
+      "type": "command",
+      "label": "Shared blocks: the result, bounded, running, state and monitor state blocks are each in the script once (CI compares their text with the other Docker monitors' copies); the registry time limits are in place",
+      "run": "f=Monitors/docker-newer-image-versions-available-lin/docker-newer-image-versions-available-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; echo \"result: $(grep -c '^# >>> tc-docker result: ' $f) start, $(grep -c '^# <<< tc-docker result$' $f) end\"; echo \"bounded: $(grep -c '^# >>> tc-docker bounded: ' $f) start, $(grep -c '^# <<< tc-docker bounded$' $f) end\"; echo \"running: $(grep -c '^# >>> tc-docker running: ' $f) start, $(grep -c '^# <<< tc-docker running$' $f) end\"; echo \"state: $(grep -c '^# >>> tc-docker state: ' $f) start, $(grep -c '^# <<< tc-docker state$' $f) end\"; echo \"monitor state: $(grep -c '^# >>> tc-docker monitor state: ' $f) start, $(grep -c '^# <<< tc-docker monitor state$' $f) end\"; echo \"curl limits: $(grep -cE '^(RUN_LIMIT=75|CURL_MAX=20)$' $f)\"",
+      "outputContains": [
+        "result: 1 start, 1 end",
+        "bounded: 1 start, 1 end",
+        "running: 1 start, 1 end",
+        "state: 1 start, 1 end",
+        "monitor state: 1 start, 1 end",
+        "curl limits: 2"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Test helpers and two test registries (tests/setup.sh): HTTPS with a test CA at tc-registry.test, port 5055 answers and port 4290 refuses tags/list; one tiny image; a digest pin's image pushed as pin:2.4.1; the tags every scenario below compares against",
+      "script": "tests/setup.sh",
+      "outputContains": [
+        "test registry answers on https://tc-registry.test:5055",
+        "test registry answers on https://tc-registry.test:4290",
+        "pin digest: sha256:",
+        "helpers installed"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A container on app:3.5.1",
+      "run": "tc-test-clean; tc-test-ctr app tc-registry.test:5055/app:3.5.1",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Same-shape newer patch, minor and major are found, each in its band, newest first; Warn exits 0",
+      "outputContains": [
+        "newer versions exist for 1 pinned image(s): tc-app 3.5.1 (major 4.1.0, minor 3.9.4, patch 3.5.2)",
+        "1 container(s) checked for newer versions: 1 with newer versions, 0 current, 0 not comparable"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "rc1",
+        "alpine",
+        "v3.8.0",
+        "3.6)",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Containers on db:12.2, alp:16-alpine and a v-prefixed vv:v7.6.0",
+      "run": "tc-test-clean; tc-test-ctr db tc-registry.test:5055/db:12.2; tc-test-ctr alp tc-registry.test:5055/alp:16-alpine; tc-test-ctr vv tc-registry.test:5055/vv:v7.6.0",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A different shape or suffix is never offered: 12.2 is not offered 12.30.1, v19.0 or 19.0-alpine; 16-alpine is not offered 17, 17-bookworm or 16.1-alpine; v7.6.0 is not offered 7.8.0; worst first",
+      "outputContains": [
+        "tc-alp 16-alpine (major 17-alpine); tc-db 12.2 (major 18.0, minor 12.22); tc-vv v7.6.0 (minor v7.7.0)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "12.30.1",
+        "19.0",
+        "17-bookworm",
+        "16.1",
+        "7.8.0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A container on the pre-release app:5.0.0-rc1",
+      "run": "tc-test-clean; tc-test-ctr rc tc-registry.test:5055/app:5.0.0-rc1",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Pre-releases are ignored unless the running tag is one: a pre-release is offered a newer pre-release of its own suffix and nothing stable",
+      "outputContains": [
+        "tc-rc 5.0.0-rc1 (minor 5.1.0-rc1)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "major",
+        "4.1.0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Three digest pins of the pushed image: its version label 2.4.1 (right), the label 2.5.0 (a tag with another digest), and no label",
+      "run": "tc-test-clean; tc-test-ctr pin tc-registry.test:5055/pin@$(cat /tmp/tc-test-pin-digest) --label org.opencontainers.image.version=2.4.1; tc-test-ctr wrong tc-registry.test:5055/pin@$(cat /tmp/tc-test-pin-digest) --label org.opencontainers.image.version=2.5.0; tc-test-ctr bare tc-registry.test:5055/pin@$(cat /tmp/tc-test-pin-digest)",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A digest pin is matched to its tag through the image's version label and compared; a label naming a tag with another digest, and a pin with no label, are not comparable",
+      "outputContains": [
+        "tc-pin 2.4.1 [digest pin] (major 3.0.0, minor 2.5.0)",
+        "tc-wrong (digest pin, no tag carries it)",
+        "tc-bare (digest pin, and the image has no org.opencontainers.image.version label to name its tag)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "tc-wrong 2",
+        "tc-bare 2"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Containers on app:latest, closed:1.0 (a registry that refuses tags/list) and missing:1.0 (no such repository)",
+      "run": "tc-test-clean; tc-test-ctr lat tc-registry.test:5055/app:latest; tc-test-ctr closed tc-registry.test:4290/closed:1.0; tc-test-ctr gone tc-registry.test:5055/missing:1.0",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unparseable tag and a registry that refuses tags/list or has no such repository are not comparable and never alert, even with Alert on Patch",
+      "outputContains": [
+        "3 not comparable",
+        "tc-lat (tag latest is not a version)",
+        "tc-closed (registry refused the lookup (login needed or access denied))",
+        "tc-gone (registry has no such repository)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "newer versions exist",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "patch"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Containers on db:12.2 held to major 12 by tc.version.max, and on pat:1.0.0 (only a patch exists)",
+      "run": "tc-test-clean; tc-test-ctr dbm tc-registry.test:5055/db:12.2 --label tc.version.max=12; tc-test-ctr pat tc-registry.test:5055/pat:1.0.0",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Warn names them and exits 0",
+      "outputContains": [
+        "tc-dbm 12.2 (minor 12.22)",
+        "tc-pat 1.0.0 (patch 1.0.5)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "major"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Alert on Major: a newer minor and patch do not count, exit 0",
+      "outputContains": [
+        "tc-dbm 12.2 (minor 12.22)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "major"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Alert on Minor (the default band): the newer minor counts, exit 1, and the diagnostic holds the table of every container",
+      "expectExitCode": 1,
+      "outputContains": [
+        "tc-dbm 12.2 (minor 12.22)",
+        "<-Start Diagnostic->",
+        "tc-pat  tc-registry.test:5055/pat:1.0.0  newer: patch 1.0.5",
+        "tc-dbm  tc-registry.test:5055/db:12.2  newer: minor 12.22"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert"
+      }
+    },
+    {
+      "type": "command",
+      "label": "One container on pat:1.0.0",
+      "run": "tc-test-clean; tc-test-ctr pat tc-registry.test:5055/pat:1.0.0",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Alert on Minor with only a newer patch: exit 0",
+      "outputContains": [
+        "tc-pat 1.0.0 (patch 1.0.5)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "minor"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Alert on Patch with only a newer patch: exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "tc-pat 1.0.0 (patch 1.0.5)",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "patch"
+      }
+    },
+    {
+      "type": "command",
+      "label": "One container on app:3.5.1",
+      "run": "tc-test-clean; tc-test-ctr app tc-registry.test:5055/app:3.5.1",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Alert on Major with a newer major: exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "tc-app 3.5.1 (major 4.1.0"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "major"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ignore: nothing is asked of the registry, exit 0",
+      "outputContains": [
+        "Newer image versions are not checked (usrNewerVersionAction is Ignore)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "ignore"
+      }
+    },
+    {
+      "type": "command",
+      "label": "tc.version.ignore=true on one of two containers; tc.version.max=abc (not a version prefix) on a third",
+      "run": "tc-test-clean; tc-test-ctr ign tc-registry.test:5055/app:3.5.1 --label tc.version.ignore=true; tc-test-ctr dbm tc-registry.test:5055/db:12.2 --label tc.version.max=12.2; tc-test-ctr badmax tc-registry.test:5055/db:12.2 --label tc.version.max=abc",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "tc.version.ignore=true leaves a container out; tc.version.max=12.2 holds a container to 12.2.x (nothing beyond 12.2 is offered, so it is current); a max that is no version prefix is not comparable",
+      "outputContains": [
+        "1 ignored",
+        "1 current",
+        "tc-badmax (tc.version.max is not a version prefix)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "tc-ign 3.5.1 (",
+        "tc-dbm 12.2 ("
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Two containers on app:3.5.1, tc-keep and tc-skip, and the host's ignore list /etc/tc-docker/ignore naming tc-skip",
+      "run": "tc-test-clean; tc-test-ctr keep tc-registry.test:5055/app:3.5.1; tc-test-ctr skip tc-registry.test:5055/app:3.5.1",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The ignore list",
+      "run": "mkdir -p /etc/tc-docker; printf '# test\\n^name:tc-skip$\\n' > /etc/tc-docker/ignore; chown root:root /etc/tc-docker/ignore; cat /etc/tc-docker/ignore",
+      "outputContains": [
+        "^name:tc-skip$"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A container matched by the host's ignore list is left out and counted as ignored",
+      "outputContains": [
+        "1 ignored",
+        "tc-keep 3.5.1 ("
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "tc-skip 3.5.1 ("
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The ignore list removed",
+      "run": "rm -f /etc/tc-docker/ignore; echo removed",
+      "outputContains": [
+        "removed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input is refused, naming the variable: usrNewerVersionAction=Sometimes",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrNewerVersionAction must be Warn, Alert or Ignore"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "Sometimes"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input is refused, naming the variable: usrNewerVersionAlertOn=Critical",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrNewerVersionAlertOn must be Major, Minor or Patch"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNewerVersionAlertOn": "Critical"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input is refused, naming the variable: usrTagCacheDays=31",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrTagCacheDays must be a whole number from 0 to 30"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrTagCacheDays": "31"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input is refused, naming the variable: usrTagCacheDays=-1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrTagCacheDays must be a whole number from 0 to 30"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrTagCacheDays": "-1"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Two containers, app:3.5.1 and db:12.2, in two repositories; the cache emptied and the request log cleared",
+      "run": "tc-test-clean; tc-test-ctr app tc-registry.test:5055/app:3.5.1; tc-test-ctr db tc-registry.test:5055/db:12.2",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Empty cache and log",
+      "run": "rm -f /var/lib/tc-docker/image-tags.tsv; : > /tmp/tc-test-registry-5055/requests.log; echo cleared",
+      "outputContains": [
+        "cleared"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "First run with the default cache of 7 days: both tag lists fetched",
+      "outputContains": [
+        "[0 tag list(s) cached, 2 fetched]",
+        "newer versions exist for 2 pinned image(s)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrTagCacheDays": "7"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run: both from the cache, inside its lifetime",
+      "outputContains": [
+        "[2 tag list(s) cached, 0 fetched]",
+        "newer versions exist for 2 pinned image(s)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrTagCacheDays": "7"
+      }
+    },
+    {
+      "type": "command",
+      "label": "The registry saw one tags/list request per repository and no more; the cache file is root-only, one line per repository, three tab-separated fields",
+      "run": "echo \"tags/list requests: $(grep -c 'tags/list' /tmp/tc-test-registry-5055/requests.log)\"; tc-test-state; awk -F'\\t' 'NF == 3 && $2 ~ /^[0-9]+$/ {n++} END {print n \" well-formed lines\"}' /var/lib/tc-docker/image-tags.tsv",
+      "outputContains": [
+        "tags/list requests: 2",
+        "drwx------ 2 root root",
+        "-rw------- 1 root root",
+        "2 well-formed lines"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Both entries made 8 days old, and the registry rate limiting",
+      "run": "f=/var/lib/tc-docker/image-tags.tsv; t=$(( $(date +%s) - 8 * 86400 )); awk -F'\\t' -v OFS='\\t' -v t=\"$t\" '{$2 = t; print}' $f > $f.new; cat $f.new > $f; rm -f $f.new; touch /tmp/tc-test-registry-5055/ratelimit; : > /tmp/tc-test-registry-5055/requests.log; tc-test-state",
+      "outputContains": [
+        "-rw-------"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A rate-limit answer stops further lookups: one request, the older lists are used instead (older than the cache lifetime, younger than 30 days), and the status says so",
+      "outputContains": [
+        "2 from old cache",
+        "rate limited",
+        "newer versions exist for 2 pinned image(s)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrTagCacheDays": "7"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Only one request reached the registry: the breaker stopped the second",
+      "run": "echo \"tags/list requests: $(grep -c 'tags/list' /tmp/tc-test-registry-5055/requests.log)\"",
+      "outputContains": [
+        "tags/list requests: 1"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The cache is emptied, so there is nothing older to fall back on",
+      "run": "rm -f /var/lib/tc-docker/image-tags.tsv; echo emptied",
+      "outputContains": [
+        "emptied"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Rate limited with no older list: not comparable, no alert, even with Alert on Patch",
+      "outputContains": [
+        "2 not comparable",
+        "registry rate limit, not asked again this run",
+        "rate limited"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "newer versions exist"
+      ],
+      "variables": {
+        "usrNewerVersionAction": "alert",
+        "usrNewerVersionAlertOn": "patch"
+      }
+    },
+    {
+      "type": "command",
+      "label": "The registry stops rate limiting",
+      "run": "rm -f /tmp/tc-test-registry-5055/ratelimit; echo off",
+      "outputContains": [
+        "off"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The registry asks for a bearer token (the handshake of Docker Hub)",
+      "run": "touch /tmp/tc-test-registry-5055/bearer; echo on",
+      "outputContains": [
+        "on"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "The bearer handshake: the realm is asked for a token and the tag list is read with it",
+      "outputContains": [
+        "newer versions exist for 2 pinned image(s)",
+        "2 fetched"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The registry asks for a Basic login nobody has, and the cache is emptied (an older list would be used instead of a refusal)",
+      "run": "rm -f /var/lib/tc-docker/image-tags.tsv /tmp/tc-test-registry-5055/bearer; echo 'tc-user:tc-not-a-real-password' > /tmp/tc-test-registry-5055/htpasswd; echo on",
+      "outputContains": [
+        "on"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Without a login: refused, not comparable, exit 0",
+      "outputContains": [
+        "2 not comparable",
+        "registry refused the lookup"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "newer versions exist"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The host's docker login for that registry (config.json is put back afterwards)",
+      "run": "mkdir -p /root/.docker; [ -f /root/.docker/config.json ] && mv /root/.docker/config.json /root/.docker/config.json.tc-test-saved; printf '{\"auths\":{\"tc-registry.test:5055\":{\"auth\":\"%s\"}}}' \"$(printf 'tc-user:tc-not-a-real-password' | base64)\" > /root/.docker/config.json; echo written",
+      "outputContains": [
+        "written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "With the host's login: the tag lists are read",
+      "outputContains": [
+        "newer versions exist for 2 pinned image(s)",
+        "2 fetched"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The registry and config.json as they were",
+      "run": "rm -f /tmp/tc-test-registry-5055/htpasswd /root/.docker/config.json; [ -f /root/.docker/config.json.tc-test-saved ] && mv /root/.docker/config.json.tc-test-saved /root/.docker/config.json; echo restored",
+      "outputContains": [
+        "restored"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The registry lists two tags a page",
+      "run": "echo 2 > /tmp/tc-test-registry-5055/pagesize; : > /tmp/tc-test-registry-5055/requests.log; echo on",
+      "outputContains": [
+        "on"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A tag list in several pages is read whole: the newest versions are on the last pages",
+      "outputContains": [
+        "tc-app 3.5.1 (major 4.1.0, minor 3.9.4, patch 3.5.2)",
+        "tc-db 12.2 (major 18.0, minor 12.22)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "More than one request for app, which has more than two tags",
+      "run": "echo \"app requests: $(grep -c '/v2/app/tags/list' /tmp/tc-test-registry-5055/requests.log)\"; rm -f /tmp/tc-test-registry-5055/pagesize",
+      "outputContains": [
+        "app requests: 7"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "TERM while the registry is slow: one result block, once the request in progress ends",
+      "script": "tests/kill.sh",
+      "outputContains": [
+        "result within 25 seconds of TERM",
+        "stopped unexpectedly (exit 143)",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ]
+    }
+  ]
+}
