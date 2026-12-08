@@ -1,0 +1,512 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "runsOn": {
+    "linux": "ubuntu-24.04"
+  },
+  "description": "A real OpenSSH 9.6 server on Ubuntu 24.04, its stock sshd_config plus one hardening drop-in, is healthy. Each unsafe setting is then added through a drop-in and must alert under its own check ID with the evidence: a cloud-init drop-in enabling passwords, a Match block re-enabling them for one address, a Match block only sshd -T -C sees, unsafe global authentication, legacy kex, ciphers and MACs, SHA-1 signatures, no post-quantum kex (info unless required; supported-but-disabled told apart from too old), a DSA host key, and 1024-bit RSA and DSA authorized keys reported without key material. Each input variable does what it says and a bad value is refused. The monitor runs the same under GNU bash 4.2, inside 60 seconds. An invalid sshd_config alerts. TERM mid-run still prints one fallback result block. A stopped and disabled server, and no sshd at all, are healthy. Pinned to ubuntu-24.04: later OpenSSH releases cannot create the DSA keys the test plants.",
+  "steps": [
+    {
+      "type": "testUser",
+      "label": "The test user tctest, whose authorized_keys the key checks read",
+      "desktop": false
+    },
+    {
+      "type": "command",
+      "label": "Fixture: a real OpenSSH server with Ubuntu 24.04's stock sshd_config and one hardening drop-in, fresh host keys, throwaway user keys, helpers",
+      "script": "tests/setup.sh",
+      "outputContains": [
+        "fixture ready: OpenSSH_9.6"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "runComponent",
+      "label": "Hardened Ubuntu 24.04 config: healthy, with the info lines",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found",
+        "INFO OpenSSH version: OpenSSH_9.6",
+        "INFO X11Forwarding: yes",
+        "INFO MaxAuthTries: 6",
+        "INFO authorized keys per user:",
+        "INFO configured port(s): 22"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A cloud-init drop-in turns PasswordAuthentication on",
+      "run": "echo 'PasswordAuthentication yes' > /etc/ssh/sshd_config.d/50-cloud-init.conf && echo written",
+      "outputContains": [
+        "written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "cloud-init drop-in enabling passwords: alert",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: PASSWORD_AUTH",
+        "<-Start Diagnostic->",
+        "PASSWORD_AUTH: PasswordAuthentication yes",
+        "INFO OpenSSH version"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrAllowPasswordAuth=true: passwords are not a finding",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAllowPasswordAuth": "true"
+      },
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrIgnoreChecks=password_auth (any case): skipped, and the result says so",
+      "expectExitCode": 0,
+      "variables": {
+        "usrIgnoreChecks": " password_auth "
+      },
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found (ignored: PASSWORD_AUTH)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The cloud-init drop-in is removed",
+      "run": "rm /etc/ssh/sshd_config.d/50-cloud-init.conf && echo removed",
+      "outputContains": [
+        "removed"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A Match block re-enables passwords for one address range",
+      "run": "tc-test-conf <<'CONF'\nMatch Address 198.51.100.0/24\n    PasswordAuthentication yes\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Match block re-enabling passwords for one address: alert, as its own finding",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: MATCH_OVERRIDE",
+        "MATCH_OVERRIDE: Match Address 198.51.100.0/24 sets passwordauthentication yes"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "The same Match block with usrAllowPasswordAuth=true: healthy",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAllowPasswordAuth": "true"
+      },
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A Match block for root sets PermitRootLogin yes and PermitEmptyPasswords yes",
+      "run": "tc-test-conf <<'CONF'\nMatch User root\n    PermitRootLogin yes\n    PermitEmptyPasswords yes\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Match User root: the file read finds PermitRootLogin, sshd -T -C for root finds PermitEmptyPasswords",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: MATCH_OVERRIDE",
+        "MATCH_OVERRIDE: Match User root sets permitrootlogin yes",
+        "MATCH_OVERRIDE: for root from 203.0.113.1, a Match block sets PermitEmptyPasswords yes"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Global unsafe authentication: PermitRootLogin yes, PermitEmptyPasswords yes, keyboard-interactive with PAM",
+      "run": "tc-test-conf <<'CONF'\nPermitRootLogin yes\nPermitEmptyPasswords yes\nKbdInteractiveAuthentication yes\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Unsafe global authentication: three findings",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=3 findings: PERMIT_ROOT_PASSWORD, PASSWORD_AUTH, EMPTY_PASSWORDS",
+        "PERMIT_ROOT_PASSWORD: PermitRootLogin yes",
+        "PASSWORD_AUTH: kbdinteractiveauthentication yes with UsePAM yes",
+        "EMPTY_PASSWORDS: PermitEmptyPasswords yes"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Legacy kex, ciphers, MACs and SHA-1 signatures are added",
+      "run": "tc-test-conf <<'CONF'\nKexAlgorithms +diffie-hellman-group1-sha1,diffie-hellman-group14-sha1\nCiphers +aes128-cbc,3des-cbc\nMACs hmac-sha2-256-etm@openssh.com,hmac-sha1,hmac-md5,umac-64@openssh.com,hmac-sha1-96\nHostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedAlgorithms +ssh-rsa\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Legacy ciphers, MACs and kex: alert, each naming the algorithms",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=4 findings: WEAK_KEX, WEAK_CIPHER, WEAK_MAC, SHA1_SIGNATURES",
+        "WEAK_KEX: kexalgorithms offers diffie-hellman-group1-sha1 diffie-hellman-group14-sha1",
+        "WEAK_CIPHER: ciphers offers aes128-cbc 3des-cbc",
+        "WEAK_MAC: macs offers hmac-sha1 hmac-md5 umac-64@openssh.com hmac-sha1-96",
+        "SHA1_SIGNATURES: hostkeyalgorithms offers ssh-rsa",
+        "SHA1_SIGNATURES: pubkeyacceptedalgorithms offers ssh-rsa"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrIgnoreChecks with two IDs: those two are skipped, the rest still alert",
+      "expectExitCode": 1,
+      "variables": {
+        "usrIgnoreChecks": "WEAK_CIPHER,WEAK_MAC"
+      },
+      "outputContains": [
+        "STATUS=2 findings: WEAK_KEX, SHA1_SIGNATURES (ignored: WEAK_CIPHER, WEAK_MAC)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "KexAlgorithms leaves out every post-quantum key exchange",
+      "run": "tc-test-conf <<'CONF'\nKexAlgorithms curve25519-sha256\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No post-quantum kex, usrRequirePqKex=false: healthy, one info line saying it is supported but disabled",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found",
+        "INFO NO_PQ_KEX: no post-quantum key exchange offered; this OpenSSH supports one, but KexAlgorithms leaves it out"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No post-quantum kex, usrRequirePqKex=true: alert",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRequirePqKex": "true"
+      },
+      "outputContains": [
+        "STATUS=1 finding: NO_PQ_KEX",
+        "NO_PQ_KEX: no post-quantum key exchange offered; this OpenSSH supports one, but KexAlgorithms leaves it out"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "An ssh shim answers -Q kex the way an old OpenSSH does",
+      "run": "printf '#!/bin/sh\\n# tc-test-shim\\necho diffie-hellman-group14-sha256\\necho curve25519-sha256\\n' > /usr/local/bin/ssh && chmod 755 /usr/local/bin/ssh && echo shimmed",
+      "outputContains": [
+        "shimmed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No post-quantum kex on an OpenSSH that cannot do one: says too old",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRequirePqKex": "true"
+      },
+      "outputContains": [
+        "NO_PQ_KEX: no post-quantum key exchange offered; this OpenSSH is too old to support one"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The ssh shim is removed",
+      "run": "rm /usr/local/bin/ssh && echo removed",
+      "outputContains": [
+        "removed"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A DSA host key is configured",
+      "run": "tc-test-conf <<'CONF'\nHostKey /root/tc-test-keys/dsa\nHostKey /etc/ssh/ssh_host_rsa_key\nHostKey /etc/ssh/ssh_host_ed25519_key\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The test user gets a 1024-bit RSA key, a DSA key and a good ed25519 key",
+      "script": "tests/plant-keys.sh",
+      "outputContains": [
+        "keys planted: 3"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "DSA host key and weak authorized keys: alert, with user, type, bits and comment",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=2 findings: WEAK_HOSTKEY, WEAK_AUTHORIZED_KEY",
+        "WEAK_HOSTKEY: DSA host key /root/tc-test-keys/dsa is 1024 bits",
+        "WEAK_AUTHORIZED_KEY: user tctest: RSA 1024 bits, comment 'tc-test old key'",
+        "WEAK_AUTHORIZED_KEY: user tctest: DSA 1024 bits, comment 'tc-test dsa key'",
+        "tctest 3"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No key material in the output: no line of it holds base64 key data",
+      "run": "tc-test-run > /tmp/tc-test-out; grep -c 'WEAK_AUTHORIZED_KEY: user tctest' /tmp/tc-test-out; echo \"key material lines: $(grep -c 'AAAA' /tmp/tc-test-out)\"; echo \"fingerprint lines: $(grep -c 'SHA256:' /tmp/tc-test-out)\"; rm /tmp/tc-test-out",
+      "outputContains": [
+        "key material lines: 0",
+        "fingerprint lines: 0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Only the 1024-bit RSA key is left: no DSA host key, no authorized_keys2",
+      "run": "tc-test-conf --remove && rm \"$(getent passwd tctest | cut -d: -f6)/.ssh/authorized_keys2\" && echo ready",
+      "outputContains": [
+        "ready"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMinRsaBits default 2048: the 1024-bit key alerts",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: WEAK_AUTHORIZED_KEY",
+        "user tctest: RSA 1024 bits"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMinRsaBits=1024: the same key is accepted",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMinRsaBits": "1024"
+      },
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found",
+        "tctest 2"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMinRsaBits=4096: the 3072-bit RSA host key is weak too",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMinRsaBits": "4096"
+      },
+      "outputContains": [
+        "STATUS=2 findings: WEAK_HOSTKEY, WEAK_AUTHORIZED_KEY",
+        "WEAK_HOSTKEY: RSA host key /etc/ssh/ssh_host_rsa_key is 3072 bits"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "bash 4.2: build GNU bash 4.2 into /opt/tc-bash42; it has the bug: an empty array is unbound under set -u",
+      "script": "tests/build-bash42.sh",
+      "outputContains": [
+        "built bash 4.2.0",
+        "a[@]: unbound variable"
+      ],
+      "timeoutSeconds": 900
+    },
+    {
+      "type": "command",
+      "label": "Everything at once: a Match override, legacy crypto, a DSA host key and weak authorized keys",
+      "run": "tc-test-conf <<'CONF'\nKexAlgorithms +diffie-hellman-group1-sha1,diffie-hellman-group14-sha1\nCiphers +aes128-cbc,3des-cbc\nMACs hmac-sha2-256-etm@openssh.com,hmac-sha1,hmac-md5,umac-64@openssh.com,hmac-sha1-96\nHostKeyAlgorithms +ssh-rsa\nPubkeyAcceptedAlgorithms +ssh-rsa\nHostKey /root/tc-test-keys/dsa\nHostKey /etc/ssh/ssh_host_rsa_key\nHostKey /etc/ssh/ssh_host_ed25519_key\nMatch Address 198.51.100.0/24\n    PasswordAuthentication yes\nCONF\nbash Monitors/ssh-server-unsafe-configuration-lin/tests/plant-keys.sh",
+      "outputContains": [
+        "drop-in written",
+        "keys planted: 3"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Everything at once under /bin/bash: seven findings in check order",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=7 findings: MATCH_OVERRIDE, WEAK_KEX, WEAK_CIPHER, WEAK_MAC, SHA1_SIGNATURES, WEAK_HOSTKEY, WEAK_AUTHORIZED_KEY"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "bash 4.2: the same seven findings, one result block, inside 60 seconds",
+      "run": "tc-test-run --bash42 > /tmp/tc-test-out; cat /tmp/tc-test-out; echo \"result blocks: $(grep -c '^<-Start Result->$' /tmp/tc-test-out)/$(grep -c '^<-End Result->$' /tmp/tc-test-out), unbound errors: $(grep -c 'unbound variable' /tmp/tc-test-out)\"; rm /tmp/tc-test-out",
+      "outputContains": [
+        "STATUS=7 findings: MATCH_OVERRIDE, WEAK_KEX, WEAK_CIPHER, WEAK_MAC, SHA1_SIGNATURES, WEAK_HOSTKEY, WEAK_AUTHORIZED_KEY",
+        "exit 1 after",
+        "under bash 4.2.0",
+        "result inside 60 seconds",
+        "result blocks: 1/1, unbound errors: 0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Back to the hardened config, no user keys",
+      "run": "tc-test-conf --remove && rm -r \"$(getent passwd tctest | cut -d: -f6)/.ssh\" && echo ready",
+      "outputContains": [
+        "ready"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "bash 4.2: the hardened config is healthy, inside 60 seconds",
+      "run": "tc-test-run --bash42",
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found",
+        "exit 0 after",
+        "under bash 4.2.0",
+        "result inside 60 seconds"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Run time under /bin/bash: the hardened config, inside 60 seconds",
+      "run": "tc-test-run",
+      "outputContains": [
+        "STATUS=0 findings: no unsafe SSH server setting found",
+        "exit 0 after",
+        "result inside 60 seconds"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "An invalid sshd_config: an unknown keyword",
+      "run": "tc-test-conf <<'CONF'\nNoSuchKeyword yes\nCONF",
+      "outputContains": [
+        "drop-in written"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Invalid sshd_config: alert, quoting sshd's own error",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: sshd -T failed, so the SSH server configuration is invalid or unreadable:",
+        "Bad configuration option: NoSuchKeyword",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The invalid drop-in is removed",
+      "run": "tc-test-conf --remove",
+      "outputContains": [
+        "drop-in removed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMinRsaBits=abc is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMinRsaBits": "abc"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrMinRsaBits must be a whole number 1024-16384 (given: 'abc')"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMinRsaBits=512 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMinRsaBits": "512"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrMinRsaBits must be between 1024 and 16384 (given: 512)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrAllowPasswordAuth=maybe is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAllowPasswordAuth": "maybe"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAllowPasswordAuth must be true or false (given: 'maybe')"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrRequirePqKex=1 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRequirePqKex": "1"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrRequirePqKex must be true or false (given: '1')"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrIgnoreChecks naming an unknown check is refused, listing the real ones",
+      "expectExitCode": 1,
+      "variables": {
+        "usrIgnoreChecks": "WEAK_KEX,WEAK_MACS"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrIgnoreChecks names an unknown check 'WEAK_MACS'; the checks are: PERMIT_ROOT_PASSWORD,"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "TERM mid-run (sshd -T hanging): one fallback result block at once, saying it was stopped by a signal; the job ends 143",
+      "script": "tests/kill.sh",
+      "outputContains": [
+        "exit status: 143.",
+        "result within 5 seconds of TERM",
+        "STATUS=Check failed before it could decide (stopped by a signal)",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ],
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "The SSH server is stopped and disabled, still installed",
+      "run": "systemctl disable ssh.service ssh.socket >/dev/null 2>&1; systemctl stop ssh.service ssh.socket >/dev/null 2>&1; pkill -x sshd; sleep 1; echo \"sshd processes: $(pgrep -xc sshd)\"",
+      "outputContains": [
+        "sshd processes: 0"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "sshd installed but not enabled or running: healthy, no SSH server",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=No SSH server: sshd is installed but not enabled or running"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "openssh-server is removed, and the sshd shim with it",
+      "run": "rm -f /usr/local/sbin/sshd /usr/local/bin/tc-test-conf /usr/local/bin/tc-test-run; DEBIAN_FRONTEND=noninteractive apt-get remove -y -qq openssh-server >/dev/null 2>&1; command -v sshd || echo 'sshd is gone'",
+      "outputContains": [
+        "sshd is gone"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "runComponent",
+      "label": "No sshd installed: healthy, no SSH server",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=No SSH server: sshd is not installed"
+      ]
+    }
+  ]
+}
