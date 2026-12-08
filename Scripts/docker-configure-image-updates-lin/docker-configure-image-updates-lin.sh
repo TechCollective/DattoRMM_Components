@@ -1526,7 +1526,7 @@ BEFORE_SVCS=""
 BEFORE_KEYS=""
 VERIFY_WHY=""
 verify_state() {
-    local P="$1" rows id key running tr svc out sid status exitc restarting count health img s
+    local P="$1" rows id key running tr svc out sid status exitc restarting count health img s fmt_a fmt_b
     local -a ids=(); local -A idsvc=() seen=()
     VERIFY_WHY=""; NEW_IMG=()
     if ! rows="$(tc_containers)"; then VERIFY_WHY="Docker did not return its container list"; return 1; fi
@@ -1536,7 +1536,13 @@ verify_state() {
         ids+=("$id"); idsvc[$id]="${key#*/}"
     done <<<"$rows"
     if [ "${#ids[@]}" -gt 0 ]; then
-        out="$("$DOCKER" inspect -f '{{.Id}}{{"\t"}}{{.State.Status}}{{"\t"}}{{.State.ExitCode}}{{"\t"}}{{.State.Restarting}}{{"\t"}}{{.RestartCount}}{{"\t"}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{"\t"}}{{.Image}}' "${ids[@]}" 2>&1)" \
+        # Newer docker formats inspect output as a map, where a missing .State.Health is an
+        # error; older ones format a struct, where index is an error. The map form first.
+        fmt_b='{{.Id}}{{"\t"}}{{.State.Status}}{{"\t"}}{{.State.ExitCode}}{{"\t"}}{{.State.Restarting}}{{"\t"}}{{.RestartCount}}{{"\t"}}'
+        fmt_a="$fmt_b"'{{with index .State "Health"}}{{.Status}}{{else}}none{{end}}{{"\t"}}{{.Image}}'
+        fmt_b="$fmt_b"'{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{"\t"}}{{.Image}}'
+        out="$("$DOCKER" inspect -f "$fmt_a" "${ids[@]}" 2>&1)" \
+            || out="$("$DOCKER" inspect -f "$fmt_b" "${ids[@]}" 2>&1)" \
             || { VERIFY_WHY="Docker did not answer docker inspect: $(last_line "$out")"; return 1; }
         while IFS=$'\t' read -r sid status exitc restarting count health img; do
             [ -n "$sid" ] && [ -n "${idsvc[$sid]+x}" ] || continue
