@@ -965,10 +965,10 @@ while [ "$i" -lt "$total" ]; do
         [ "$prev" -gt 0 ] && NEW_STATE="${NEW_STATE}${key}"$'\t'"${prev}"$'\t'"${NOW_EPOCH}"$'\n'
         i=$((i + 1)); continue
     fi
-    run_check "$i"; rc=$?
+    tc_svc_run "$i"; rc=$?
     if [ "$rc" -eq 1 ] && [ "$(date +%s)" -lt "$PROBE_DEADLINE" ]; then
         sleep 1
-        run_check "$i"; rc=$?
+        tc_svc_run "$i"; rc=$?
     fi
     case "$rc" in
         0)  passed=$((passed + 1))
