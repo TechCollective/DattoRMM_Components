@@ -1,0 +1,65 @@
+{
+  "general": {
+    "name": "Docker - Newer Image Versions Available [Lin]",
+    "category": "monitors",
+    "description": "Reports running containers on a pinned version tag or digest for which the registry has a newer patch, minor or major; only alerts if set to. Never pulls.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-newer-image-versions-available-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "4",
+    "installType": "unix"
+  },
+  "body": "docker-newer-image-versions-available-lin.sh",
+  "variables": [
+    {
+      "name": "usrNewerVersionAction",
+      "type": "map",
+      "direction": "false",
+      "description": "What a newer version does. Warn names it in the status and exits 0; Alert exits 1 for the band chosen below and above; Ignore turns the check off.",
+      "defaultVal": "Warn",
+      "options": [
+        {
+          "name": "Warn",
+          "value": "warn"
+        },
+        {
+          "name": "Alert",
+          "value": "alert"
+        },
+        {
+          "name": "Ignore",
+          "value": "ignore"
+        }
+      ]
+    },
+    {
+      "name": "usrNewerVersionAlertOn",
+      "type": "map",
+      "direction": "false",
+      "description": "With the action Alert: the smallest band that alerts. Major alerts on a newer major only; Minor on a newer minor or major; Patch on any newer version.",
+      "defaultVal": "Minor",
+      "options": [
+        {
+          "name": "Major",
+          "value": "major"
+        },
+        {
+          "name": "Minor",
+          "value": "minor"
+        },
+        {
+          "name": "Patch",
+          "value": "patch"
+        }
+      ]
+    },
+    {
+      "name": "usrTagCacheDays",
+      "type": "string",
+      "direction": "false",
+      "description": "Reuse a registry's tag list for this many days. 0-30; 0 asks the registry every run.",
+      "defaultVal": "7"
+    }
+  ]
+}
