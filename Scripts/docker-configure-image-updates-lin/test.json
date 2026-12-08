@@ -701,7 +701,7 @@
     {
       "type": "command",
       "label": "Rollback tags older than the keep period are removed and a current one is left alone",
-      "run": "tc-test-clean >/dev/null; tc-test-img web 1.0 >/dev/null; now=$(date +%s); docker tag tc-registry.test:5055/web:1.0 tc-rollback/old-svc:$((now - 8 * 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/new-svc:$((now - 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/ancient-svc:$((now - 90 * 86400))\ntc-test-win in; tc-test-run\ndocker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-rollback/' | sed 's/:.*//' | sort",
+      "run": "tc-test-clean >/dev/null; tc-test-img web 1.0 >/dev/null; docker pull -q tc-registry.test:5055/web:1.0 >/dev/null; now=$(date +%s); docker tag tc-registry.test:5055/web:1.0 tc-rollback/old-svc:$((now - 8 * 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/new-svc:$((now - 86400)); docker tag tc-registry.test:5055/web:1.0 tc-rollback/ancient-svc:$((now - 90 * 86400))\ntc-test-win in; tc-test-run\ndocker image ls --format '{{.Repository}}:{{.Tag}}' | grep '^tc-rollback/' | sed 's/:.*//' | sort",
       "outputContains": [
         "Rollback tags removed (older than 7 days): 2",
         "tc-rollback/new-svc"
