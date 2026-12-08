@@ -2,7 +2,7 @@
   "platforms": [
     "linux"
   ],
-  "description": "On a runner with Docker and systemd, against two test registries (Host Maintenance's registry server with tags/list added, over HTTPS with a test CA at tc-registry.test, ports 5055 and 4290; tests/setup.sh and tests/registry.py). Every container is one tiny image under another name. Covered: same-shape newer patch, minor and major in their bands; a different shape or suffix never offered (a v prefix, the number of parts, -alpine); pre-releases ignored unless the running tag is one; a digest pin matched to its tag through the image's version label (and not when the label's tag has another digest, or there is no label); an unparseable tag, a registry that refuses tags/list and one with no such repository not comparable and never an alert; Warn exits 0 and names them; Alert exits 1 only for the chosen band and above, with the table in the diagnostic; both labels (tc.version.ignore, tc.version.max); the tag-list cache used inside its lifetime and an older one used only when the registry rate limits; a rate-limit answer stops further lookups; the bearer handshake and a Basic login from config.json; a tag list in several pages; every invalid input refused naming the variable; TERM leaves one result block.",
+  "description": "On a runner with Docker and systemd, against two test registries (Host Maintenance's registry server with tags/list added, over HTTPS with a test CA at tc-registry.test, ports 5055 and 4290; tests/setup.sh and tests/registry.py). Every container is one tiny image under another name. Covered: same-shape newer patch, minor and major in their bands; a different shape or suffix never offered (a v prefix, the number of parts, -alpine); pre-releases ignored unless the running tag is one; a digest pin matched to its tag through the image's version label (and not when the label's tag has another digest, or there is no label); an unparseable tag, a registry that refuses tags/list and one with no such repository not comparable and never an alert; Warn exits 0 and names them; Alert exits 1 only for the chosen band and above, with the table in the diagnostic; both labels (tc.version.ignore, tc.version.max) and the host's ignore list; the tag-list cache used inside its lifetime and an older one used only when the registry rate limits; a rate-limit answer stops further lookups; the bearer handshake and a Basic login from config.json; a tag list in several pages; every invalid input refused naming the variable; TERM leaves one result block.",
   "variables": {
     "usrTagCacheDays": "0"
   },
@@ -305,6 +305,43 @@
         "unbound variable",
         "tc-ign 3.5.1 (",
         "tc-dbm 12.2 ("
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Two containers on app:3.5.1, tc-keep and tc-skip, and the host's ignore list /etc/tc-docker/ignore naming tc-skip",
+      "run": "tc-test-clean; tc-test-ctr keep tc-registry.test:5055/app:3.5.1; tc-test-ctr skip tc-registry.test:5055/app:3.5.1",
+      "outputContains": [
+        "running tc-"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The ignore list",
+      "run": "mkdir -p /etc/tc-docker; printf '# test\\n^name:tc-skip$\\n' > /etc/tc-docker/ignore; chown root:root /etc/tc-docker/ignore; cat /etc/tc-docker/ignore",
+      "outputContains": [
+        "^name:tc-skip$"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A container matched by the host's ignore list is left out and counted as ignored",
+      "outputContains": [
+        "1 ignored",
+        "tc-keep 3.5.1 ("
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "tc-skip 3.5.1 ("
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The ignore list removed",
+      "run": "rm -f /etc/tc-docker/ignore; echo removed",
+      "outputContains": [
+        "removed"
       ]
     },
     {

@@ -26,6 +26,7 @@
 # how registry load is kept low:
 # https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-newer-image-versions-available-lin
 
+# shellcheck disable=SC2034  # the tc-docker shared block names files this monitor does not read
 set -u
 
 # >>> tc-docker result: identical in the Containers, Health, Images and Services monitors; change them together.
@@ -118,7 +119,7 @@ CACHE_DAYS=$((10#$CACHE_DAYS))
 
 [ "$ACTION" != ignore ] || emit 0 "Newer image versions are not checked (usrNewerVersionAction is Ignore)"
 
-for t in grep sed sort cut tr date mktemp stat timeout xargs cksum; do
+for t in awk grep sed sort cut tr date mktemp stat timeout xargs cksum; do
     command -v "$t" >/dev/null 2>&1 || emit 1 "Check could not run: required tool '$t' is missing"
 done
 
@@ -277,6 +278,104 @@ tc_state_read() {  # name
 }
 # <<< tc-docker monitor state
 
+# The host's key for a container and its ignore list, as the other Docker
+# components work them out. The block is carried whole; this monitor reads only
+# the ignore file.
+# >>> tc-docker shared: identical in every tc-docker component; change them together.
+TC_DIR="/etc/tc-docker"
+EXPECTED_FILE="$TC_DIR/expected-containers"
+IGNORE_FILE="$TC_DIR/ignore"
+# Written by "Docker - Update Expected Containers [Lin]" (Confirm reviewed). Until it
+# exists, the prune removes no containers and no images on this host.
+REVIEWED_FILE="$TC_DIR/reviewed"
+# shellcheck disable=SC2034  # not every component uses every name
+KEY_RE='^(name:[a-zA-Z0-9][a-zA-Z0-9_.-]*|compose:[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*)$'
+
+# One line per container, tab separated, every field non-empty:
+#   id  key  name  running  restart-policy  created  started  tc.keep(y/n)  transient(y/n)
+# key is compose:<project>/<service> for a Compose service, otherwise name:<name>.
+# Labels are untrusted (a container inherits them from its image), so they are
+# read JSON-encoded, one line each: a tab or newline in a label cannot add a
+# field or a row. A container whose Compose labels are set but are not plain
+# names gets the key unreadable:<first 12 characters of its id>, which matches
+# no list entry and never carries the label. A row with the wrong field count,
+# or an id that is not 64 hex characters, is dropped.
+# transient is y for Compose one-offs (compose run) and --rm containers.
+# Returns 1, printing nothing, when docker ps or docker inspect fails three
+# times (a container removed between the two is normal; the whole listing is
+# retried). Capture the output, rows="$(tc_containers)", and check the status:
+# a pipe or < <(...) hides it, and "Docker did not answer" is not "no containers".
+tc_containers() {
+    local try ids out
+    for try in 1 2 3; do
+        [ "$try" -gt 1 ] && sleep 1
+        ids="$("$DOCKER" ps -aq --no-trunc 2>/dev/null)" || continue
+        [ -n "$ids" ] || return 0
+        out="$(printf '%s\n' "$ids" | xargs "$DOCKER" inspect -f \
+'{{.Id}}{{"\t"}}{{.Name}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.project")}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.service")}}{{"\t"}}{{json (index .Config.Labels "com.docker.compose.oneoff")}}{{"\t"}}{{.HostConfig.AutoRemove}}{{"\t"}}{{.State.Running}}{{"\t"}}{{.HostConfig.RestartPolicy.Name}}{{"\t"}}{{.Created}}{{"\t"}}{{.State.StartedAt}}{{"\t"}}{{range $k, $v := .Config.Labels}}{{if eq $k "tc.keep"}}y{{end}}{{end}}' 2>/dev/null)" || continue
+        printf '%s\n' "$out" | awk -F'\t' -v OFS='\t' '
+            function absent(v) { return v == "null" || v == "\"\"" }
+            function plain(v)  { return v ~ /^"[a-zA-Z0-9][a-zA-Z0-9_.-]*"$/ }
+            function unq(v)    { return substr(v, 2, length(v) - 2) }
+            NF != 11 || length($1) != 64 || $1 ~ /[^0-9a-f]/ { next }
+            $7 != "true" && $7 != "false" || $9 == "" || $10 == "" { next }
+            {
+                name = $2; sub(/^\//, "", name)
+                if (name !~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/) next
+                if (!(absent($3) || plain($3)) || !(absent($4) || plain($4))) key = "unreadable:" substr($1, 1, 12)
+                else if (plain($3) && plain($4)) key = "compose:" unq($3) "/" unq($4)
+                else key = "name:" name
+                print $1, key, name, $7, ($8 == "" ? "no" : $8), $9, $10, ($11 == "y" ? "y" : "n"), (($5 == "\"True\"" || $6 == "true") ? "y" : "n")
+            }'
+        return 0
+    done
+    return 1
+}
+
+# The entries of a list file: comments and blank lines dropped.
+tc_list() {
+    [ -r "$1" ] || return 0
+    sed -e 's/#.*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' "$1" | grep -v '^$'
+    return 0
+}
+
+# Succeeds if key $1 matches any pattern in the ignore file.
+tc_ignored() {
+    local p
+    while IFS= read -r p; do
+        printf '%s\n' "$1" | grep -qE -- "$p" 2>/dev/null && return 0
+    done < <(tc_list "$IGNORE_FILE")
+    return 1
+}
+# Succeeds once a person has confirmed this host's expected list.
+tc_reviewed() { [ -s "$REVIEWED_FILE" ]; }
+
+# The well-formed lines of pending-removal file $1 (the stopped containers
+# tc-docker-prune has recorded and will remove), tab separated:
+#   id  key  name  first-recorded
+# first-recorded is seconds since 1970, printed without leading zeros. Then,
+# when the file has any other line, one last line:
+#   BAD  n  line-numbers
+# n is how many lines are not well formed, line-numbers which ones (", "
+# between them). Comment lines (#) and blank lines are neither. The file is
+# untrusted: a line is well formed only when it is exactly four fields, a 64
+# hex character id, a key, a plain name and a number of at most 10 digits; an
+# id may appear on more than one line, and the caller decides which one counts.
+# Prints nothing when $1 is missing or is not a regular file (a symlink is not
+# one) that can be read.
+tc_pending_lines() {
+    { [ -f "$1" ] && [ ! -L "$1" ] && [ -r "$1" ]; } || return 0
+    awk -F'\t' -v OFS='\t' -v keyre="$KEY_RE" '
+        /^#/ || /^[ \t]*$/ { next }
+        NF == 4 && length($1) == 64 && $1 !~ /[^0-9a-f]/ && $2 ~ keyre && $3 ~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/ && $4 ~ /^[0-9]+$/ && length($4) <= 10 {
+            sub(/^0+/, "", $4); if ($4 == "") $4 = "0"
+            print; next
+        }
+        { bad++; where = where (bad > 1 ? ", " : "") NR }
+        END { if (bad) print "BAD", bad, where }' "$1"
+}
+# <<< tc-docker shared
+
 # ------------------------------------------------------------------- pre-flight
 
 DOCKER="$(command -v docker 2>/dev/null || true)"
@@ -359,7 +458,7 @@ NAME_RE='^"/?([a-zA-Z0-9][a-zA-Z0-9_.-]*)"$'
 REF_RE='^"([a-zA-Z0-9][a-zA-Z0-9._/:@-]*)"$'
 LABEL_RE='^([IMV])"([A-Za-z0-9][A-Za-z0-9._-]*)"$'
 
-NAMES=(); REFS=(); IGN=(); MAXP=(); OCIV=()
+NAMES=(); REFS=(); IGN=(); MAXP=(); OCIV=(); IDS=()
 while IFS=$'\t' read -r -a fl; do
     [ "${#fl[@]}" -ge 3 ] && [[ "${fl[0]}" =~ ^\"([0-9a-f]{64})\"$ ]] || continue
     id="${BASH_REMATCH[1]}"
@@ -374,9 +473,23 @@ while IFS=$'\t' read -r -a fl; do
             V) ociv="${BASH_REMATCH[2]}" ;;
         esac
     done
-    NAMES+=("$cname"); REFS+=("$ref"); IGN+=("$ign"); MAXP+=("$maxp"); OCIV+=("$ociv")
+    IDS+=("$id"); NAMES+=("$cname"); REFS+=("$ref"); IGN+=("$ign"); MAXP+=("$maxp"); OCIV+=("$ociv")
 done <<< "$ROWS"
 N=${#NAMES[@]}
+
+# Each container's key (name:<name> or compose:<project>/<service>) and the
+# host's ignore file, /etc/tc-docker/ignore, read only when it is a regular file
+# (not a symlink) owned by root. A container whose key matches is left out. When
+# the keys cannot be listed, or the file is not read, nothing is left out by it.
+declare -A C_KEY=()
+KEY_ROWS="$(bounded "$(declare -f tc_containers)"$'\n''DOCKER=$1; tc_containers' "$DOCKER")"
+case $? in
+    0) while IFS=$'\t' read -r k_id k_key _; do [ -z "$k_id" ] || C_KEY["$k_id"]="$k_key"; done <<< "$KEY_ROWS" ;;
+    124|137) docker_hung "Listing the containers' keys (docker ps, docker inspect)" ;;
+    *) diag "The containers' keys could not be listed, so the host's ignore list was not applied." ;;
+esac
+IGNORE_ON=0
+if [ -f "$IGNORE_FILE" ] && [ ! -L "$IGNORE_FILE" ] && [ "$(stat -c %u -- "$IGNORE_FILE" 2>/dev/null)" = "0" ]; then IGNORE_ON=1; fi
 
 # ---------------------------------------------------------------------- state
 
@@ -559,6 +672,8 @@ nc() { RES_KIND[i]=nc; RES_TXT[i]="$1"; }   # for container i
 for ((i = 0; i < N; i++)); do
     CTAG[i]=""; CKEY[i]=""; CDIG[i]=""; BYDIG[i]=0; RES_KIND[i]=""; RES_TXT[i]=""
     if [ "${IGN[$i]}" = 1 ]; then RES_KIND[i]=ignored; RES_TXT[i]="tc.version.ignore"; continue; fi
+    k="${C_KEY[${IDS[$i]}]:-}"
+    if [ "$IGNORE_ON" -eq 1 ] && [[ "$k" =~ $KEY_RE ]] && tc_ignored "$k"; then RES_KIND[i]=ignored; RES_TXT[i]="host ignore list"; continue; fi
     if [ -z "${REFS[$i]}" ] || [[ "${REFS[$i]}" =~ ^(sha256:)?[0-9a-f]{12,}$ ]]; then nc "run by image id, no tag"; continue; fi
     if [ "${MAXP[$i]}" = "?" ] || { [ -n "${MAXP[$i]}" ] && [[ ! "${MAXP[$i]#v}" =~ ^[0-9]{1,6}(\.[0-9]{1,6}){0,3}$ ]]; }; then
         nc "tc.version.max is not a version prefix"; continue

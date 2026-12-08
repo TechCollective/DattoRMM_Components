@@ -56,8 +56,12 @@ Per-host and per-container control:
 | `tc.version.max=<prefix>` | Nothing beyond that version prefix is offered. `12` holds a database on major 12: only 12.x versions are reported. `12.4` holds it to 12.4.x. |
 
 A container inherits labels from its image, so an image can carry them too.
-(Per-host exclusions will belong in `/etc/tc-docker/ignore` once the Docker
-monitors share it, issue 150.)
+A container whose key (`name:<container>` or `compose:<project>/<service>`)
+matches a pattern in the host's `/etc/tc-docker/ignore` is left out too, the
+same file and the same matching [Docker - Services Not Responding
+[Lin]](../docker-services-not-responding-lin/) uses. The file is read only when
+it is a regular file owned by root; if the keys cannot be listed it is not
+applied (the diagnostic says so). Ignored containers are counted as ignored.
 
 ### Why this is a monitor of its own
 
@@ -104,7 +108,7 @@ Automation → Components → New Component.
 | Monitor interval | daily is plenty; the registry answers are cached for 7 days either way |
 
 Paste the whole of `docker-newer-image-versions-available-lin.sh` as the script
-body, then add the input variables below. It needs `curl` on the host and the
+body, then add the input variables below. It needs `curl` and `awk` on the host and the
 `docker` command. Safe to target at every Linux device: with no Docker it exits
 0 and says so.
 
