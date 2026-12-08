@@ -1,0 +1,81 @@
+{
+  "general": {
+    "name": "Docker - Configure Image Updates [Lin]",
+    "category": "scripts",
+    "description": "Installs an hourly updater that applies newer builds of the tags a Docker Compose project already uses, only inside a maintenance window, checks each project afterwards and rolls back a worse one. https://github.com/TechCollective/DattoRMM_Components",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "3600",
+    "securityLevel": "5",
+    "installType": "unix"
+  },
+  "body": "docker-configure-image-updates-lin.sh",
+  "variables": [
+    {
+      "name": "usrMode",
+      "type": "map",
+      "direction": "false",
+      "description": "Apply installs or updates the updater. Report says what it would change and changes nothing.",
+      "defaultVal": "Apply",
+      "options": [
+        { "name": "Apply", "value": "apply" },
+        { "name": "Report", "value": "report" }
+      ]
+    },
+    {
+      "name": "usrWindow",
+      "type": "string",
+      "direction": "false",
+      "description": "The maintenance window, written to /etc/tc-docker/update-window: DAYS HH:MM-HH:MM TIMEZONE, for example Tue,Thu 05:00-07:00 America/New_York. Several windows are separated by ;. Blank leaves the file as it is. With no window the updater changes nothing.",
+      "defaultVal": ""
+    },
+    {
+      "name": "usrMinAgeDays",
+      "type": "string",
+      "direction": "false",
+      "description": "0-365. A newer build is applied only when it is at least this many days old. A tc.update.min-age-days label overrides it for a project.",
+      "defaultVal": "7"
+    },
+    {
+      "name": "usrRollbackKeepDays",
+      "type": "string",
+      "direction": "false",
+      "description": "1-90. The tc-rollback image tags the updater makes are removed after this many days.",
+      "defaultVal": "7"
+    },
+    {
+      "name": "usrDumpsKept",
+      "type": "string",
+      "direction": "false",
+      "description": "1-30. Database dumps kept per database, in /var/backups/tc-docker/<project>/.",
+      "defaultVal": "3"
+    },
+    {
+      "name": "usrMarginMinutes",
+      "type": "string",
+      "direction": "false",
+      "description": "0-240. No project is started with fewer minutes than this left in the window.",
+      "defaultVal": "20"
+    },
+    {
+      "name": "usrSettleSeconds",
+      "type": "string",
+      "direction": "false",
+      "description": "1-600. How long to wait after an update before checking it; a check that fails is repeated twice more, this far apart.",
+      "defaultVal": "30"
+    },
+    {
+      "name": "usrRunNow",
+      "type": "map",
+      "direction": "false",
+      "description": "Dry run runs the updater now and says what it would update and why not, changing nothing. Yes runs it now, whatever the window says, and may update projects.",
+      "defaultVal": "No",
+      "options": [
+        { "name": "No", "value": "no" },
+        { "name": "Dry run", "value": "dryrun" },
+        { "name": "Yes", "value": "yes" }
+      ]
+    }
+  ]
+}

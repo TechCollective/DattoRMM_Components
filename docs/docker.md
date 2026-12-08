@@ -1,30 +1,31 @@
 # Docker on Linux hosts: the components and how they fit
 
 This guide is for a technician setting up or looking after a Linux host that
-runs Docker. It explains what each of our eight Docker components does, how they
+runs Docker. It explains what each of our nine Docker components does, how they
 depend on each other, the order to set them up in, and what you should expect
 to see once they are running.
 
 It is an overview. **Each component's own README is the reference** for its
 input variables, exit codes and edge cases, and it wins wherever this guide is
-less exact. Links to all eight are in the next section.
+less exact. Links to all nine are in the next section.
 
-## The eight components
+## The nine components
 
 | Component | Kind | What it is for |
 |---|---|---|
 | [Docker - Configure Host Maintenance [Lin]](../Scripts/docker-configure-host-maintenance-lin/) | Script | Creates the host's **expected-containers list** (once) and installs a **weekly prune** that cleans up what nothing uses |
 | [Docker - Update Expected Containers [Lin]](../Scripts/docker-update-expected-containers-lin/) | Script | The one way to **look at or change** the expected list, the ignore patterns, and whether a person has **reviewed** the list |
 | [Docker - Configure Daemon Limits [Lin]](../Scripts/docker-configure-daemon-limits-lin/) | Script | Adds **log rotation and build-cache limits** to Docker's `daemon.json` |
+| [Docker - Configure Image Updates [Lin]](../Scripts/docker-configure-image-updates-lin/) | Script | Installs an **hourly updater** that applies newer builds of the tags a Compose project already uses, **only inside a maintenance window**, checks each project afterwards with the service checks and **rolls back** a worse one |
 | [Docker - Containers Differ From Expected [Lin]](../Monitors/docker-containers-differ-from-expected-lin/) | Monitor | Alerts when an **expected container is stopped or gone**, a stopped container is **about to be pruned**, the list has **gone unreviewed**, or the host's prune is **out of date** |
 | [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | Monitor | Alerts on **unhealthy, restart-looping, out-of-memory, crashed or resource-hungry** containers |
 | [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | Monitor | Alerts when a running container's **image is behind** what its tag now points to in the registry |
 | [Docker - Services Not Responding [Lin]](../Monitors/docker-services-not-responding-lin/) | Monitor | Alerts when a running container's **published port, Traefik route or recognised database stops answering**; it works out what to check from what Docker says about each container |
 | [Docker - Newer Image Versions Available [Lin]](../Monitors/docker-newer-image-versions-available-lin/) | Monitor | Reports containers on a pinned version tag or digest that have a **newer patch, minor or major version** in the registry, so a person can bump them; reports only unless set to alert. Independent of the others and never pulls |
 
-The first three are scripts you run as jobs and the last five are monitors.
+The first four are scripts you run as jobs and the last five are monitors.
 
-All eight are safe to target at every Linux device: on a host without Docker
+All nine are safe to target at every Linux device: on a host without Docker
 they exit 0 and change nothing.
 
 ## How they fit together
@@ -77,6 +78,12 @@ one system and are meant to be deployed together.
 | `/etc/systemd/system/tc-docker-prune.service` and `.timer` | Host Maintenance | Runs the prune on schedule, only while Docker is already running |
 | `/var/lib/tc-docker/pending-removal` | The prune | Stopped containers the prune has recorded and will remove after the grace period |
 | `/var/lib/tc-docker/` (other files) | The three monitors | Each monitor's own state: first-seen times, restart baselines, registry cache |
+| `/usr/local/sbin/tc-docker-update`, `/etc/default/tc-docker-update` | Configure Image Updates | The image updater (its first line of output is its version) and its settings |
+| `/etc/systemd/system/tc-docker-update.service` and `.timer` | Configure Image Updates | Runs the updater hourly, only while Docker is already running |
+| `/etc/tc-docker/update-window` | Configure Image Updates (from `usrWindow`) | When updates may be applied. With no window the updater changes nothing |
+| `/etc/tc-docker/hooks/<project>/` | A person | Optional `pre-update`, `update` and `post-update` scripts for one project; run only when root-only |
+| `/var/lib/tc-docker/update-status` | The updater | Per project: the last attempt, what happened and why (the format is in its README) |
+| `/var/backups/tc-docker/<project>/` | The updater | Database dumps taken before an update, root-only |
 | `/etc/docker/daemon.json` | Daemon Limits | Docker's own settings; only missing keys are added, with a backup |
 
 Everything under `/var/lib/tc-docker` is root-only. The Health and Images
@@ -113,7 +120,7 @@ Docker host first, then one client device, then everyone.
 
 ### 1. Put the components in Datto
 
-Create or update all eight components from this repo; each README's
+Create or update all nine components from this repo; each README's
 *Installing it in Datto* section has the name, category, description, timeout
 and input variables. Record the UID Datto assigns to each one, by pull request
 (see [`tools/README.md`](../tools/README.md)).
@@ -218,6 +225,34 @@ From then on the prune may remove stopped, unprotected containers (after the
 wait) and old untagged images on that host. After the review, Update Expected
 Containers is only needed when something changes: see
 [Changing things later](#changing-things-later).
+
+### 6. Image updates, per host and optional
+
+[Docker - Configure Image Updates [Lin]](../Scripts/docker-configure-image-updates-lin/)
+is not part of the weekly job: run it on a host when you want its Compose
+projects kept up to date unattended. It installs an hourly updater that does
+what a technician did by hand after the Images monitor alerted (pull, then
+`up -d`, in each project), but only inside the host's **maintenance window**
+(`/etc/tc-docker/update-window`, written from its `usrWindow` variable), and
+only a newer build of the tag a project already uses: it never edits a tag or a
+Compose file. After each project it runs the same service checks as the
+Services monitor, compared with how they were before, and rolls the project
+back when one that passed now fails.
+
+- **No window means no updates.** The updater records `no window configured`
+  and changes nothing; it never invents a window.
+- **Order of a first rollout:** run it as `Report`, then `Apply` with
+  `usrRunNow` set to `Dry run`, on one internal host, read what it says it
+  would update and why not, then let it run one real window there, and only
+  then widen.
+- A project that needs something the standard steps do not do (a one-off
+  procedure) gets hook scripts in `/etc/tc-docker/hooks/<project>/`; a
+  project that must never update on its own gets the label `tc.update=manual`.
+- The Images monitor stays as the safety net: anything still behind after a
+  window is an alert for a person. A moving-name tag (`latest`) and a database
+  on one are never updated unless labelled, and a database is dumped first.
+- It writes `/var/lib/tc-docker/update-status`, per project; the format is
+  in its README.
 
 ## What to expect day to day
 
