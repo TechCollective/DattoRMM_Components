@@ -320,7 +320,8 @@ fi
 # root-owned directory and a root-owned regular file, neither a symlink.
 SF="$TC_STATE_DIR/$STATUS_NAME"
 bad=""
-if [ -L "$TC_STATE_DIR" ] || [ ! -d "$TC_STATE_DIR" ]; then bad="$TC_STATE_DIR is not a directory"
+if [ ! -e "$TC_STATE_DIR" ] && [ ! -L "$TC_STATE_DIR" ]; then bad="$TC_STATE_DIR does not exist (the updater has not run yet)"
+elif [ -L "$TC_STATE_DIR" ] || [ ! -d "$TC_STATE_DIR" ]; then bad="$TC_STATE_DIR is not a directory"
 elif [ "$(stat -c %u -- "$TC_STATE_DIR" 2>/dev/null)" != "0" ]; then bad="$TC_STATE_DIR is not owned by root"
 elif [ -L "$SF" ]; then bad="$SF is a symlink"
 elif [ ! -e "$SF" ]; then bad="$SF does not exist (the updater has not run yet, or could not write it)"

@@ -8,7 +8,7 @@
     {
       "type": "command",
       "label": "Shared blocks and header: the result, bounded, running, state and monitor state blocks are carried once each, the shared ones name this monitor, and the opening comment is short and points to the README",
-      "run": "f=Monitors/docker-image-updates-not-applied-lin/docker-image-updates-not-applied-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state'; do echo \"tc-docker $b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b$\" $f) end\"; done; echo \"names this monitor: $(grep -c '^# >>> tc-docker \\(result\\|bounded\\|state\\|monitor state\\): .*Image Updates Not Applied monitors' $f)\"; n=$(awk 'NR > 1 && /^#/ { n++; next } NR > 1 { exit } END { print n + 0 }' \"$f\"); [ \"$n\" -ge 10 ] && [ \"$n\" -le 35 ] && echo 'header is 35 lines or fewer'; awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' \"$f\" | grep -c '^# https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-image-updates-not-applied-lin$' | sed 's/^/points to its README: /'; echo \"writes to the state directory: $(grep -c 'tc_state_write \\|rm -\\|> *\"\\?\\$TC_STATE_DIR' $f)\" ",
+      "run": "f=Monitors/docker-image-updates-not-applied-lin/docker-image-updates-not-applied-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state'; do echo \"tc-docker $b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b$\" $f) end\"; done; echo \"names this monitor: $(grep -c '^# >>> tc-docker \\(result\\|bounded\\|state\\|monitor state\\): .*Image Updates Not Applied monitors' $f)\"; n=$(awk 'NR > 1 && /^#/ { n++; next } NR > 1 { exit } END { print n + 0 }' \"$f\"); [ \"$n\" -ge 10 ] && [ \"$n\" -le 35 ] && echo 'header is 35 lines or fewer'; awk 'NR > 1 && /^#/ { print; next } NR > 1 { exit }' \"$f\" | grep -c '^# https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-image-updates-not-applied-lin$' | sed 's/^/points to its README: /'; echo \"writes to the state directory: $(sed '/^# >>> tc-docker state: /,/^# <<< tc-docker state$/d' $f | grep -v '^ *#' | grep -c 'tc_state_write')\" ",
       "outputContains": [
         "tc-docker result: 1 start, 1 end",
         "tc-docker bounded: 1 start, 1 end",
@@ -46,7 +46,7 @@
       "outputContains": [
         "timer: active",
         "status file not usable:",
-        "update-status does not exist",
+        "does not exist",
         "exit 1"
       ],
       "outputNotContains": [
