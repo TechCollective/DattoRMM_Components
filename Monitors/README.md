@@ -33,6 +33,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 | `Docker - Image Updates Not Applied [Lin]` | [`docker-image-updates-not-applied-lin`](docker-image-updates-not-applied-lin) | Not validated — written, not yet run for real |
 | `Docker - Newer Image Versions Available [Lin]` | [`docker-newer-image-versions-available-lin`](docker-newer-image-versions-available-lin) | Not validated — written, not yet run for real |
 | `Docker - Services Not Responding [Lin]` | [`docker-services-not-responding-lin`](docker-services-not-responding-lin) | Not validated — written, not yet run for real |
+| `SSH Server - Unsafe Configuration [Lin]` | [`ssh-server-unsafe-configuration-lin`](ssh-server-unsafe-configuration-lin) | Not validated — written, not yet run for real |
 | `Unattended Upgrades - Not Running [Lin]` | [`unattended-upgrades-not-running-lin`](unattended-upgrades-not-running-lin) | Not validated — imported, unreviewed. **Alert text is unusable** |
 
 Nothing here is validated. *Validated* is a second person's call, after the

@@ -1,0 +1,44 @@
+{
+  "general": {
+    "name": "SSH Server - Unsafe Configuration [Lin]",
+    "category": "monitors",
+    "description": "Alerts when the SSH server accepts passwords, root passwords, weak or legacy crypto, or weak host or authorized keys. Read-only; no sshd is healthy.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/ssh-server-unsafe-configuration-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "90",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "ssh-server-unsafe-configuration-lin.sh",
+  "variables": [
+    {
+      "name": "usrAllowPasswordAuth",
+      "type": "boolean",
+      "direction": "false",
+      "description": "true = password and keyboard-interactive authentication are not a finding.",
+      "defaultVal": "false"
+    },
+    {
+      "name": "usrMinRsaBits",
+      "type": "string",
+      "direction": "false",
+      "description": "Whole number, 1024-16384. RSA host keys and authorized keys shorter than this alert.",
+      "defaultVal": "2048"
+    },
+    {
+      "name": "usrRequirePqKex",
+      "type": "boolean",
+      "direction": "false",
+      "description": "true = alert when no post-quantum key exchange is offered. false = report it as an info line.",
+      "defaultVal": "false"
+    },
+    {
+      "name": "usrIgnoreChecks",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated check IDs to skip, e.g. WEAK_MAC,NO_PQ_KEX. The README lists the IDs. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
