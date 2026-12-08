@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "Docker - Image Updates Not Applied [Lin]",
+    "category": "monitors",
+    "description": "Reads the status file of the Docker image updater and alerts when it is not doing its job: no update window, an update that failed or was rolled back, an update waiting too many windows, its timer inactive, or an old updater. Healthy where the updater is not installed. Read-only.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/docker-image-updates-not-applied-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "4",
+    "installType": "unix"
+  },
+  "body": "docker-image-updates-not-applied-lin.sh",
+  "variables": [
+    {
+      "name": "usrMaxWaitingWindows",
+      "type": "string",
+      "direction": "false",
+      "description": "0-999. A project whose update has waited through more than this many update windows alerts. At this number or fewer: no alert.",
+      "defaultVal": "3"
+    },
+    {
+      "name": "usrMinUpdaterVersion",
+      "type": "string",
+      "direction": "false",
+      "description": "1-9999. An installed updater (TC_UPDATE_VERSION) older than this alerts. 1 is the first version.",
+      "defaultVal": "1"
+    }
+  ]
+}

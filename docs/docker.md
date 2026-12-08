@@ -1,15 +1,15 @@
 # Docker on Linux hosts: the components and how they fit
 
 This guide is for a technician setting up or looking after a Linux host that
-runs Docker. It explains what each of our nine Docker components does, how they
+runs Docker. It explains what each of our ten Docker components does, how they
 depend on each other, the order to set them up in, and what you should expect
 to see once they are running.
 
 It is an overview. **Each component's own README is the reference** for its
 input variables, exit codes and edge cases, and it wins wherever this guide is
-less exact. Links to all nine are in the next section.
+less exact. Links to all ten are in the next section.
 
-## The nine components
+## The ten components
 
 | Component | Kind | What it is for |
 |---|---|---|
@@ -21,11 +21,12 @@ less exact. Links to all nine are in the next section.
 | [Docker - Container Health and Resource Usage [Lin]](../Monitors/docker-container-health-and-resource-usage-lin/) | Monitor | Alerts on **unhealthy, restart-looping, out-of-memory, crashed or resource-hungry** containers |
 | [Docker Images monitor [Lin]](../Monitors/docker-images-monitor-lin/) | Monitor | Alerts when a running container's **image is behind** what its tag now points to in the registry |
 | [Docker - Services Not Responding [Lin]](../Monitors/docker-services-not-responding-lin/) | Monitor | Alerts when a running container's **published port, Traefik route or recognised database stops answering**; it works out what to check from what Docker says about each container |
+| [Docker - Image Updates Not Applied [Lin]](../Monitors/docker-image-updates-not-applied-lin/) | Monitor | The **watcher for the image updater**: reads its status file and alerts when the host has **no update window**, a project's update **failed or was rolled back**, an update has **waited too many windows**, the updater's **timer is not active** or the updater is **too old**. Healthy where the updater is not installed; read-only |
 | [Docker - Newer Image Versions Available [Lin]](../Monitors/docker-newer-image-versions-available-lin/) | Monitor | Reports containers on a pinned version tag or digest that have a **newer patch, minor or major version** in the registry, so a person can bump them; reports only unless set to alert. Independent of the others and never pulls |
 
-The first four are scripts you run as jobs and the last five are monitors.
+The first four are scripts you run as jobs and the last six are monitors.
 
-All nine are safe to target at every Linux device: on a host without Docker
+All ten are safe to target at every Linux device: on a host without Docker
 they exit 0 and change nothing.
 
 ## How they fit together
@@ -120,7 +121,7 @@ Docker host first, then one client device, then everyone.
 
 ### 1. Put the components in Datto
 
-Create or update all nine components from this repo; each README's
+Create or update all ten components from this repo; each README's
 *Installing it in Datto* section has the name, category, description, timeout
 and input variables. Record the UID Datto assigns to each one, by pull request
 (see [`tools/README.md`](../tools/README.md)).
@@ -253,6 +254,14 @@ back when one that passed now fails.
   on one are never updated unless labelled, and a database is dumped first.
 - It writes `/var/lib/tc-docker/update-status`, per project; the format is
   in its README.
+- **Pair it with [Docker - Image Updates Not Applied [Lin]](../Monitors/docker-image-updates-not-applied-lin/).**
+  That monitor reads the status file and alerts when the updater is not doing
+  its job: a host with no window (which the updater itself only records), a
+  project that failed or was rolled back, one that has waited through more
+  than `usrMaxWaitingWindows` windows (3 by default), an inactive timer, or an
+  updater older than `usrMinUpdaterVersion`. It is healthy where the updater is
+  not installed, so it can be targeted at every Docker host; it never runs the
+  updater or changes anything.
 
 ## What to expect day to day
 
