@@ -5,7 +5,7 @@ is running but the service in it has stopped answering. It works out what to
 check from what Docker itself says about each container, so one monitor covers
 every Docker host without a list written per host.
 
-> **Status: Not Validated.** Version 3, written 2026-12-03 against our monitor
+> **Status: Not Validated.** Version 4 (version 3 written 2026-12-03) against our monitor
 > contract and security checklist; CI runs its Tier 1 `test.json` on every
 > pull request. Version 1 has run through a Datto agent on one internal
 > Docker host, against a real Traefik, PostgreSQL, Redis, InfluxDB and
@@ -13,6 +13,11 @@ every Docker host without a list written per host.
 > MariaDB or MongoDB, and the changes in versions 2 and 3 (below) have not
 > yet run through a Datto agent. Follow the [test order](#test-order) before
 > widening it.
+>
+> **Version 4:** behaviour is unchanged. The code that builds the checks and
+> the three probes moved into a shared block, `tc-docker service checks`, so
+> the image updater can carry the same code. Upgrading: paste the new body
+> over the existing monitor; no input variable changes.
 >
 > **Version 3:** a container whose key matches the host's ignore file,
 > `/etc/tc-docker/ignore`, is left out, so a host's helper and data
