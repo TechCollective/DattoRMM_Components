@@ -204,7 +204,7 @@ read -r -d '' UPDATE_SCRIPT <<'EOS'
 # tc-docker-update -- installed by the Datto RMM component
 # "Docker - Configure Image Updates [Lin]". Do not edit here; re-run the
 # component. Settings: /etc/default/tc-docker-update, read as text and never run.
-TC_UPDATE_VERSION=1
+TC_UPDATE_VERSION=2
 # The line above is the version of the component that installed this script, and
 # the first thing a run prints is that version. Keep it the only line starting
 # TC_UPDATE_VERSION=, equal to "version" in component.json.
@@ -315,6 +315,7 @@ fi
 [ "$up" -eq 0 ] || { echo "ERROR: the Docker daemon is not reachable"; exit 1; }
 
 # One run at a time. The lock is held by this shell and by everything it starts.
+command -v flock >/dev/null 2>&1 || { echo "ERROR: flock (util-linux) is not installed, so runs cannot be kept from overlapping. Nothing was updated."; exit 1; }
 exec 9>"$LOCK" || { echo "ERROR: cannot open $LOCK"; exit 1; }
 if ! flock -n 9; then
     echo "Another run is in progress; this one did nothing."
@@ -1188,11 +1189,13 @@ fi
 # write_status OUTCOME PROJECT-LINES (each ending in a newline)
 write_status() {
     [ "$DRY" -eq 0 ] || return 0
+    local plines="$2"
+    [ -z "$plines" ] || plines="${plines%"$NL"}$NL"   # a $(...) caller loses the last newline, and the reader drops an unterminated line
     if ! tc_state_write "$STATUS_NAME" "# Written by tc-docker-update; do not edit. One updater line, then one project line each.
 # updater<TAB>version<TAB>run epoch<TAB>window configured (yes or no)<TAB>outcome of the run
 # project<TAB>name<TAB>checked epoch<TAB>result<TAB>reason<TAB>windows waiting<TAB>window id of the last one counted
 updater${TAB}${TC_UPDATE_VERSION}${TAB}${NOW}${TAB}$([ "$WINDOW_OK" -eq 1 ] && echo yes || echo no)${TAB}$1
-$2"; then
+$plines"; then
         echo "ERROR: could not write the status file: $TC_STATE_WHY${TC_STATE_ERR:+ ($TC_STATE_ERR)}"
         FAILED=1
     fi
@@ -1226,8 +1229,15 @@ fi
 
 # A new project may start only with MARGIN_MINUTES of the window left.
 WHY_WINDOW=""
+# A manual run has no window, but the component that starts it is stopped after
+# 3600 seconds: no new project starts once less than START_RESERVE seconds are left.
+RUN_BUDGET=3600; START_RESERVE=1200
 window_ok_to_start() {
-    [ "$RUN_NOW" -eq 0 ] || return 0
+    if [ "$RUN_NOW" -eq 1 ]; then
+        [ $(( $(date +%s) - NOW )) -le $((RUN_BUDGET - START_RESERVE)) ] && return 0
+        WHY_WINDOW="not started: this manual run has used over $((RUN_BUDGET - START_RESERVE)) of the $RUN_BUDGET seconds the component is given"
+        return 1
+    fi
     tc_window_now "$WIN_LINES" && [ "$WIN_IN" -eq 1 ] || { WHY_WINDOW="the window has ended"; return 1; }
     [ "$WIN_LEFT" -ge "$MARGIN_MINUTES" ] || { WHY_WINDOW="less than $MARGIN_MINUTES minutes of the window are left ($WIN_LEFT)"; return 1; }
     return 0
@@ -1264,7 +1274,7 @@ if ! ROWS="$(tc_containers)"; then
     exit 1
 fi
 declare -A K_NAME=() K_SVC=() K_PROJ=() K_REF=() K_IMG=() K_LOC=() K_RES=() K_WHY=()
-declare -A P_IDS=() P_DIR=() P_FILES=() P_AUTO=() P_MANUAL=() P_MINAGE=() P_BAD=()
+declare -A P_IDS=() P_DIR=() P_FILES=() P_ENV=() P_AUTO=() P_MANUAL=() P_MINAGE=() P_BAD=()
 PROJECTS=(); NONCOMPOSE=(); ALLIDS=()
 while IFS=$'\t' read -r id key name running _ _ _ _ transient; do
     [ -n "$id" ] && [ "$running" = true ] || continue
@@ -1307,6 +1317,8 @@ if [ "${#ALLIDS[@]}" -gt 0 ]; then
                         [[ "$b" =~ $re_dir ]] && P_DIR[$proj]="${BASH_REMATCH[1]}" ;;
                     '"com.docker.compose.project.config_files"')
                         [[ "$b" =~ $re_files ]] && P_FILES[$proj]="${BASH_REMATCH[1]}" ;;
+                    '"com.docker.compose.project.environment_file"')
+                        [[ "$b" =~ $re_files ]] && P_ENV[$proj]="${BASH_REMATCH[1]}" || P_ENV[$proj]="?" ;;
                     '"tc.update"')
                         case "$b" in
                             '"auto"') P_AUTO[$proj]=1 ;;
@@ -1363,6 +1375,7 @@ timeout -k 2 10 "$DOCKER" compose version >/dev/null 2>&1 || COMPOSE_OK=0
 
 if [ "${#REFS[@]}" -gt 0 ] && [ "$BUILDX" -eq 1 ]; then
     SCRATCH="$(mktemp -d)" || { echo "ERROR: cannot create a temporary directory"; exit 1; }
+    BREAKER="${SCRATCH}/rate-limited"   # the registry block set it before SCRATCH existed
     RUN_DEADLINE=$(( NOW + 600 )); TIMEOUT=30; MAXPAR=4; CACHE_HOURS=1
     STATE_NAME="update-image-digests.tsv"; STATE_KEEP_DAYS=30
     MIN_AGE="$MIN_AGE_DAYS"
@@ -1420,14 +1433,14 @@ run_hook() {
 # and old enough to count).
 PL_KIND=""; PL_WHY=""; PL_BEHIND=""; PL_WAIT=0
 plan_project() {
-    local P="$1" id svc res behind="" pend=0 unch="" loc="" pinned="" tag base kind f h rc
+    local P="$1" id svc res behind="" pend="" unch="" loc="" pinned="" tag base kind f h rc
     local -a fl
     PL_KIND=current; PL_WHY="up to date"; PL_BEHIND=""; PL_WAIT=0
     for id in ${P_IDS[$P]}; do
         svc="${K_SVC[$id]}"; res="${K_RES[$id]:-local}"
         case "$res" in
             behind) behind="$behind $svc" ;;
-            pending) pend=1 ;;
+            pending) pend="$pend $svc" ;;
             unchecked) unch="$unch $svc (${K_WHY[$id]:-unknown})" ;;
             local) loc="$loc $svc" ;;
             pinned) pinned="$pinned $svc" ;;
@@ -1435,7 +1448,7 @@ plan_project() {
     done
     if [ -z "$behind" ]; then
         if [ -n "$unch" ]; then PL_KIND=skip; PL_WHY="the registry could not be asked about:${unch}"
-        elif [ "$pend" -eq 1 ]; then PL_WHY="a newer build exists but is not ${P_MINAGE[$P]:-$MIN_AGE_DAYS} days old yet"; fi
+        elif [ -n "$pend" ]; then PL_WHY="a newer build exists but is not ${P_MINAGE[$P]:-$MIN_AGE_DAYS} days old yet"; fi
         [ -z "$pinned" ] || PL_WHY="$PL_WHY; pinned by digest, nothing to do:$pinned"
         return 0
     fi
@@ -1444,6 +1457,9 @@ plan_project() {
     if [ -n "${P_MANUAL[$P]:-}" ]; then PL_WHY="a container is labelled tc.update=manual"; return 0; fi
     if [ -n "${P_BAD[$P]:-}" ]; then PL_WHY="${P_BAD[$P]}"; return 0; fi
     if [ -n "$loc" ]; then PL_WHY="not from a registry, so it cannot be pulled:$loc"; return 0; fi
+    # A pull and up act on the whole project: a service that is not behind and allowed holds it back.
+    if [ -n "$pend" ]; then PL_WHY="the project moves together, and a newer build of${pend} is not ${P_MINAGE[$P]:-$MIN_AGE_DAYS} days old yet"; return 0; fi
+    if [ -n "$unch" ]; then PL_WHY="the project moves together, and the registry could not be asked about:${unch}"; return 0; fi
     for id in ${P_IDS[$P]}; do
         [ "${K_RES[$id]:-}" = behind ] || continue
         tag="$(image_tag "${K_REF[$id]}")"; base="$(image_base "${K_REF[$id]}")"; kind="$(db_kind "$base")"
@@ -1462,6 +1478,12 @@ plan_project() {
     for f in "${fl[@]}"; do
         [ -f "$f" ] || { PL_WHY="a Compose file named in the project's labels is gone"; return 0; }
     done
+    if [ -n "${P_ENV[$P]:-}" ]; then
+        IFS=, read -ra fl <<<"${P_ENV[$P]}"
+        for f in "${fl[@]}"; do
+            [ -f "$f" ] || { PL_WHY="an env file named in the project's labels is not plain or is gone"; return 0; }
+        done
+    fi
     for h in pre-update update post-update; do
         hook_check "$HOOKS_DIR/$P/$h"; rc=$?
         if [ "$rc" -eq 2 ]; then PL_WHY="the $h hook is refused: $HOOK_WHY"; return 0; fi
@@ -1521,10 +1543,12 @@ svc_snapshot() {
 
 # ---------------------------------------------------------------- verification
 
-declare -A BEFORE_RUN=() NEW_IMG=()
+declare -A BEFORE_RUN=() NEW_IMG=() BEFORE_RC=() BEFORE_UNH=()
 BEFORE_SVCS=""
 BEFORE_KEYS=""
 VERIFY_WHY=""
+# verify_state PROJECT [before]: with "before" it only records each container's
+# restart count (by id) and each service's unhealthy state, to judge by later.
 verify_state() {
     local P="$1" rows id key running tr svc out sid status exitc restarting count health img s fmt_a fmt_b
     local -a ids=(); local -A idsvc=() seen=()
@@ -1548,11 +1572,15 @@ verify_state() {
             [ -n "$sid" ] && [ -n "${idsvc[$sid]+x}" ] || continue
             svc="${idsvc[$sid]}"
             [[ "$exitc" =~ ^[0-9]+$ ]] && [[ "$count" =~ ^[0-9]+$ ]] || continue
+            if [ "${2:-}" = before ]; then
+                BEFORE_RC[$sid]="$count"; [ "$health" != unhealthy ] || BEFORE_UNH[$svc]=1
+                continue
+            fi
             if [ "$status" = running ]; then
                 seen[$svc]=1; NEW_IMG[$svc]="$img"
-                [ "$restarting" != true ] && [ "$count" -lt 3 ] || { VERIFY_WHY="$svc is restart-looping"; return 1; }
+                [ "$restarting" != true ] && [ $((count - ${BEFORE_RC[$sid]:-0})) -lt 3 ] || { VERIFY_WHY="$svc is restart-looping"; return 1; }
                 case "$health" in
-                    unhealthy) VERIFY_WHY="$svc reports unhealthy"; return 1 ;;
+                    unhealthy) [ -n "${BEFORE_UNH[$svc]+x}" ] || { VERIFY_WHY="$svc reports unhealthy"; return 1; } ;;
                     starting) VERIFY_WHY="$svc is still starting"; return 1 ;;
                 esac
             elif [ "$status" = restarting ]; then
@@ -1564,6 +1592,7 @@ verify_state() {
             fi
         done <<<"$out"
     fi
+    [ "${2:-}" != before ] || return 0
     for s in $BEFORE_SVCS; do
         [ -n "${seen[$s]+x}" ] || { VERIFY_WHY="$s was running before and is not running now"; return 1; }
     done
@@ -1656,16 +1685,21 @@ rollback() {
     for ((i = 0; i < ${#RB_IMG[@]}; i++)); do
         [ -n "${RB_REF[$i]}" ] && "$DOCKER" tag "${RB_IMG[$i]}" "${RB_REF[$i]}" >/dev/null 2>&1
     done
-    compose "$UP_SECONDS" up -d || return 1
+    compose "$UP_SECONDS" up -d || { VERIFY_WHY="docker compose up failed: $(last_line "$COMPOSE_OUT")"; return 1; }
     verify_loop "$1"
 }
 
 update_project() {
-    local P="$1" id svc img i rc hook_changed why dbnote="" k
+    local P="$1" id svc img i rc hrc hook_changed why dbnote="" k
     local -a fl
     WORKDIR="${P_DIR[$P]}"
     COMPOSE_ARGS=(compose --project-name "$P" --project-directory "$WORKDIR")
     IFS=, read -ra fl <<<"${P_FILES[$P]}"
+    if [ -n "${P_ENV[$P]:-}" ]; then
+        IFS=, read -ra fl <<<"${P_ENV[$P]}"
+        for i in "${fl[@]}"; do COMPOSE_ARGS+=(--env-file "$i"); done
+        IFS=, read -ra fl <<<"${P_FILES[$P]}"
+    fi
     for i in "${fl[@]}"; do COMPOSE_ARGS+=(-f "$i"); done
     PROJ_NAME=(); BEFORE_RUN=(); BEFORE_SVCS=""; RB_IMG=(); RB_REF=()
     for id in ${P_IDS[$P]}; do
@@ -1674,11 +1708,15 @@ update_project() {
         case "$(db_kind "$(image_base "${K_REF[$id]}")")" in pg|my|mongo) dbnote=1 ;; esac
     done
 
-    if hook_check "$HOOKS_DIR/$P/pre-update"; then
+    hook_check "$HOOKS_DIR/$P/pre-update"; rc=$?
+    if [ "$rc" -eq 2 ]; then record "$P" skipped "the pre-update hook is refused: $HOOK_WHY, so nothing was changed" 1; return 0; fi
+    if [ "$rc" -eq 0 ]; then
         run_hook "$P" pre-update "$PL_BEHIND"; rc=$?
         if [ "$rc" -ne 0 ]; then record "$P" skipped "the pre-update hook exited with $rc (124 is its time limit), so nothing was changed" 1; return 0; fi
     fi
 
+    BEFORE_RC=(); BEFORE_UNH=()
+    if ! verify_state "$P" before; then record "$P" skipped "the state of the project could not be read ($VERIFY_WHY), so nothing was changed" 1; return 0; fi
     if ! svc_snapshot; then record "$P" skipped "the service checks could not be made, so nothing was changed" 1; return 0; fi
     BEFORE_KEYS="$SNAP_KEYS"; BEFORE_DESC=()
     while IFS= read -r k; do [ -z "$k" ] || BEFORE_DESC[$k]="${SNAP_DESC[$k]}"; done <<<"$BEFORE_KEYS"
@@ -1695,9 +1733,13 @@ update_project() {
         RB_IMG+=("$img"); RB_REF+=("${K_REF[$id]:-}")
     done
 
+    # A hook refused now (it was usable when planned) skips the project, as when planning.
+    hook_check "$HOOKS_DIR/$P/update"; hrc=$?
+    if [ "$hrc" -eq 2 ]; then record "$P" skipped "the update hook is refused: $HOOK_WHY, so nothing was changed" 1; return 0; fi
+
     # From here on the project changes; a failure is rolled back.
     why=""
-    if hook_check "$HOOKS_DIR/$P/update"; then
+    if [ "$hrc" -eq 0 ]; then
         run_hook "$P" update "$PL_BEHIND"; rc=$?
         [ "$rc" -eq 0 ] || why="the update hook exited with $rc (124 is its time limit)"
     else
@@ -1718,7 +1760,10 @@ update_project() {
             [ "${NEW_IMG[$svc]:-}" = "${K_IMG[$id]:-}" ] || case " $hook_changed " in *" $svc "*) ;; *) hook_changed="$hook_changed $svc" ;; esac
         done
         hook_changed="${hook_changed# }"
-        if hook_check "$HOOKS_DIR/$P/post-update"; then
+        hook_check "$HOOKS_DIR/$P/post-update"; rc=$?
+        if [ "$rc" -eq 2 ]; then
+            why="the post-update hook is refused: $HOOK_WHY"   # the project has changed by now: a failed verification
+        elif [ "$rc" -eq 0 ]; then
             run_hook "$P" post-update "$hook_changed"; rc=$?
             [ "$rc" -eq 0 ] || why="the post-update hook exited with $rc (124 is its time limit)"
         fi

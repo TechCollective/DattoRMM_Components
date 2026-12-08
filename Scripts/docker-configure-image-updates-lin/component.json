@@ -5,7 +5,7 @@
     "description": "Installs an hourly updater that applies newer builds of the tags a Docker Compose project already uses, only inside a maintenance window, checks each project afterwards and rolls back a worse one. https://github.com/TechCollective/DattoRMM_Components",
     "uid": "",
     "hash": "",
-    "version": "1",
+    "version": "2",
     "timeout": "3600",
     "securityLevel": "5",
     "installType": "unix"
