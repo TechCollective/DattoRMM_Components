@@ -275,7 +275,7 @@ esac
 # State file - previous restart counts and breach streaks
 # --------------------------------------------------------------------------
 
-# >>> tc-docker state: identical in the prune and in the Containers, Health, Images and Services monitors; change them together.
+# >>> tc-docker state: identical in the prune, the Containers, Health, Images and Services monitors and the image updater; change them together.
 # The one directory the tc-docker components keep state in, and the one way a
 # file in it is written. tc_state_write NAME CONTENT replaces
 # $TC_STATE_DIR/NAME with CONTENT, exactly as given. The new file is made in
@@ -329,7 +329,7 @@ tc_state_write() {  # name, content
 }
 # <<< tc-docker state
 
-# >>> tc-docker monitor state: identical in the Health, Images and Services monitors; change them together.
+# >>> tc-docker monitor state: identical in the Health, Images and Services monitors and the image updater; change them together.
 # tc_state_read NAME prints state file NAME from $TC_STATE_DIR (the tc-docker
 # state block), and only when it can be this monitor's own: the directory is a
 # real directory (not a symlink) owned by root, and the file a regular file

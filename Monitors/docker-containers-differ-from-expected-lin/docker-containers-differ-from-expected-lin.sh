@@ -301,7 +301,7 @@ tc_docker_running() {
 }
 # <<< tc-docker running
 
-# >>> tc-docker state: identical in the prune and in the Containers, Health, Images and Services monitors; change them together.
+# >>> tc-docker state: identical in the prune, the Containers, Health, Images and Services monitors and the image updater; change them together.
 # The one directory the tc-docker components keep state in, and the one way a
 # file in it is written. tc_state_write NAME CONTENT replaces
 # $TC_STATE_DIR/NAME with CONTENT, exactly as given. The new file is made in
