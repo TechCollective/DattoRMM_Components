@@ -92,6 +92,13 @@ registry, and when an image's registry has not answered for days.
 > result it gave for version 5 (the 9 bash 4.2 steps fail there for both
 > versions and run in CI), and the three rewritten steps pass; against the
 > version 5 script two of them fail. Not yet run through a Datto agent.
+>
+> **Version 7** changes no behaviour. The registry lookup, the minimum-age rule,
+> the cache handling and the rate-limit breaker moved into a shared block,
+> `tc-docker registry`, so the image updater (#149) can carry the same code.
+> The output, exit codes, inputs and cache file are the same as version 6's, and
+> a cache file version 6 wrote is read as before. The block has no copy in any
+> other component yet.
 
 ## What it does
 

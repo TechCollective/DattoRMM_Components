@@ -333,7 +333,6 @@ case $? in
 esac
 
 SCRATCH="$(mktemp -d)" || emit 1 "Check could not run: cannot create a temporary directory"
-BREAKER="${SCRATCH}/rate-limited"
 
 # ------------------------------------------------------- gather local state
 
@@ -465,30 +464,65 @@ image_tag() {
 }
 day() { date -u -d "@$1" +%Y-%m-%d 2>/dev/null || printf '%s' "$1"; }
 
-# ---------------------------------------------------------------------- state
-
+# >>> tc-docker registry: for a script that has to know whether an image is behind its tag; change every copy together.
+# Whether the image a container runs is behind the image its tag now points to
+# in the registry, and whether the newer build is old enough to count. Read-only:
+# the only network calls are docker buildx imagetools inspect lookups, cached,
+# and stopped at the first rate-limit answer. It prints no result and never
+# exits; the caller says what the answers mean.
+# The caller sets, before the first call: DOCKER, NOW, SCRATCH (a directory the
+# caller removes), RUN_DEADLINE (seconds since 1970; no lookup starts after it),
+# MIN_AGE (days a newer build must be before it counts), TIMEOUT (seconds per
+# lookup), MAXPAR (concurrent lookups), CACHE_HOURS (how long an answer is
+# reused), STATE_NAME (the cache file in $TC_STATE_DIR: the caller's own, so two
+# callers never share one) and STATE_KEEP_DAYS (an entry for a reference nothing
+# uses is dropped after this many days). It needs tc_state_read and
+# tc_state_write (the tc-docker state and monitor state blocks), GNU timeout
+# (-k), cksum, xargs and sort.
+#   reg_load                  reads the cache; call once, first
+#   REFS=(...) LOCALS=(...)   image references, and the digest each one runs
+#   reg_lookup                answers for REFS, from the cache or the registry,
+#                             then saves the cache (STATE_NOTE says when it could not)
+#   reg_classify REF LOCAL    sets REG_RESULT to one of
+#     current    the registry digest is the one in use
+#     pinned     the same, for a reference that names its digest (name@sha256:...)
+#     behind     a newer build, MIN_AGE days old or more, or of unknown age
+#     pending    a newer build younger than MIN_AGE days
+#     unchecked  no answer; REG_WHY is ratelimit, deferred (the time limit was
+#                reached) or the error kind: refused, notfound, timeout, other
+#   and REG_AGE to that newer build's age in days, when it is known.
+# R_DIG, R_CRE, R_SRC, R_MSG, ATTEMPT and the S_* arrays hold the answers and the
+# cache; BREAKER exists once a registry has rate limited this run.
+BREAKER="${SCRATCH}/rate-limited"
 declare -A S_DIG=() S_CRE=() S_OK=() S_ERR=() S_SINCE=()
-S_ORDER=()
-while IFS=$'\t' read -r -a f; do
-    n=${#f[@]}
-    r="${f[0]:-}"
-    [[ "$r" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || continue
-    [ -z "${S_OK[$r]+x}" ] || continue                       # first line per ref wins
-    # Six fields, or the line is dropped: a version 1 line (3 or 4 fields) too.
-    [ "$n" -eq 6 ] || continue
-    [[ "${f[1]}" =~ ^(sha256:[0-9a-f]{64}|-)$ ]] || continue
-    [[ "${f[2]}" =~ ^(-|[0-9][0-9TZ:.+-]{0,39})$ ]] || continue
-    [[ "${f[3]}" =~ ^[0-9]{1,12}$ ]] && [[ "${f[5]}" =~ ^[0-9]{1,12}$ ]] || continue
-    [ "${f[3]}" -le $((NOW + 3600)) ] && [ "${f[5]}" -le $((NOW + 3600)) ] || continue
-    case "${f[4]}" in none|ratelimited|refused|notfound|timeout|other) ;; *) continue ;; esac
-    [ "${f[4]}" = none ] && f[5]=0
-    S_DIG[$r]="${f[1]}"; S_CRE[$r]="${f[2]}"; S_OK[$r]="${f[3]}"; S_ERR[$r]="${f[4]}"; S_SINCE[$r]="${f[5]}"
-    S_ORDER+=("$r")
-done < <(tc_state_read "$STATE_NAME")
-
-# Never fatal: a run that cannot save its state says so in the status.
+declare -A IN_USE=() R_DIG=() R_CRE=() R_SRC=() R_MSG=() ATTEMPT=()
+S_ORDER=(); UNIQ=()
 STATE_NOTE=""
-save_state() {
+CACHED=0; QUERIED=0; TIMED_OUT_RUN=0; STALE=0
+REG_RESULT=""; REG_WHY=""; REG_AGE=""
+
+reg_load() {
+    local f n r
+    while IFS=$'\t' read -r -a f; do
+        n=${#f[@]}
+        r="${f[0]:-}"
+        [[ "$r" =~ ^[a-zA-Z0-9][a-zA-Z0-9._/:@-]*$ ]] || continue
+        [ -z "${S_OK[$r]+x}" ] || continue                       # first line per ref wins
+        # Six fields, or the line is dropped: a version 1 line (3 or 4 fields) too.
+        [ "$n" -eq 6 ] || continue
+        [[ "${f[1]}" =~ ^(sha256:[0-9a-f]{64}|-)$ ]] || continue
+        [[ "${f[2]}" =~ ^(-|[0-9][0-9TZ:.+-]{0,39})$ ]] || continue
+        [[ "${f[3]}" =~ ^[0-9]{1,12}$ ]] && [[ "${f[5]}" =~ ^[0-9]{1,12}$ ]] || continue
+        [ "${f[3]}" -le $((NOW + 3600)) ] && [ "${f[5]}" -le $((NOW + 3600)) ] || continue
+        case "${f[4]}" in none|ratelimited|refused|notfound|timeout|other) ;; *) continue ;; esac
+        [ "${f[4]}" = none ] && f[5]=0
+        S_DIG[$r]="${f[1]}"; S_CRE[$r]="${f[2]}"; S_OK[$r]="${f[3]}"; S_ERR[$r]="${f[4]}"; S_SINCE[$r]="${f[5]}"
+        S_ORDER+=("$r")
+    done < <(tc_state_read "$STATE_NAME")
+}
+
+# Never fatal: a run that cannot save its state says so in STATE_NOTE.
+reg_save() {
     local r newest out=""
     declare -A wrote=()
     for r in ${UNIQ[@]+"${UNIQ[@]}"} ${S_ORDER[@]+"${S_ORDER[@]}"}; do
@@ -503,43 +537,6 @@ save_state() {
     tc_state_write "$STATE_NAME" "$out" \
         || STATE_NOTE="; state not saved ($TC_STATE_WHY), so nothing is cached and lookup failures are not tracked over time"
 }
-
-if [ "${#NAMES[@]}" -eq 0 ]; then
-    emit 0 "$(printf '%d container(s) running, none checkable (%d excluded, %d without a registry image)' \
-        "$TOTAL" "$EXCLUDED" "${#SKIPPED[@]}")"
-fi
-
-# A long TTL means every host refreshes in one burst. Hosts built from the same
-# image would then all refresh together and hammer the site's shared NAT address,
-# so shave a stable per-host slice of up to 10% off the TTL. Stable, not random:
-# a fresh roll each run would expire entries early at random.
-JITTER=0
-if [ "$CACHE_HOURS" -ge 24 ]; then
-    JITTER=$(( $( (hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo host) \
-                  | cksum | cut -d' ' -f1 ) % (CACHE_HOURS * 360) ))
-fi
-TTL=$(( CACHE_HOURS * 3600 - JITTER ))
-
-mapfile -t UNIQ < <(printf '%s\n' ${REFS[@]+"${REFS[@]}"} | sort -u)
-declare -A IN_USE=()
-for r in ${UNIQ[@]+"${UNIQ[@]}"}; do IN_USE[$r]=1; done
-
-# --------------------------------------------- phase 1: digests, cheap and cached
-
-# R_DIG: the digest used for this run's comparison; R_SRC: where it came from
-# (cached, queried, stale) or why there is none (ratelimit, deferred, err).
-declare -A R_DIG=() R_CRE=() R_SRC=() R_MSG=()
-CACHED=0; QUERIED=0; TIMED_OUT_RUN=0
-
-TO_QUERY=()
-for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
-    if [[ "${S_DIG[$r]:-}" == sha256:* ]] && [ "${S_ERR[$r]:-}" = none ] && [ $(( NOW - ${S_OK[$r]:-0} )) -lt "$TTL" ]; then
-        R_DIG[$r]="${S_DIG[$r]}"; R_CRE[$r]="${S_CRE[$r]:--}"; R_SRC[$r]=cached
-        CACHED=$((CACHED + 1))
-    else
-        TO_QUERY+=("$r")
-    fi
-done
 
 # Runs one registry lookup with its own time limit (the smaller of
 # usrInspectTimeout and what is left of RUN_LIMIT), in a process group of its
@@ -589,68 +586,6 @@ lookup_secs() {
     printf '%s' "$left"
 }
 
-n=0
-for r in ${TO_QUERY[@]+"${TO_QUERY[@]}"}; do
-    [ -e "$BREAKER" ] && break
-    while [ "$(jobs -rp | wc -l)" -ge "$MAXPAR" ]; do sleep 0.2; done
-    [ -e "$BREAKER" ] && break
-    secs="$(lookup_secs)" || { TIMED_OUT_RUN=1; break; }
-    n=$((n + 1)); QUERIED=$((QUERIED + 1))
-    lookup_digest "$r" "${SCRATCH}/d${n}" "$secs" &
-done
-wait
-
-declare -A ATTEMPT=()
-for ((i = 1; i <= n; i++)); do
-    IFS=$'\t' read -r r what kind msg < "${SCRATCH}/d${i}" 2>/dev/null || continue
-    [ -n "$r" ] || continue
-    case "$what" in
-        sha256:*)
-            ATTEMPT[$r]=ok; R_DIG[$r]="$what"; R_SRC[$r]=queried
-            [ "${S_DIG[$r]:-}" = "$what" ] && [ "${S_CRE[$r]:--}" != "-" ] && R_CRE[$r]="${S_CRE[$r]}"
-            S_DIG[$r]="$what"; S_OK[$r]="$NOW"; S_ERR[$r]=none; S_SINCE[$r]=0
-            [ -n "${R_CRE[$r]:-}" ] || S_CRE[$r]="-"
-            ;;
-        ERR)
-            ATTEMPT[$r]="$kind"; R_MSG[$r]="$msg"
-            if [ -z "${S_OK[$r]+x}" ]; then S_DIG[$r]="-"; S_CRE[$r]="-"; S_OK[$r]=0; S_ERR[$r]=none; S_SINCE[$r]=0; fi
-            if [ "${S_ERR[$r]:-none}" = none ]; then S_SINCE[$r]="$NOW"; fi
-            S_ERR[$r]="$kind"
-            ;;
-    esac
-done
-
-# No answer this run (rate limited, cut short by the breaker or the time limit):
-# a stale answer beats no answer, so fall back to whatever we knew before. A
-# lookup that failed for another reason is a real failure: unreadable, as before.
-STALE=0
-for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
-    [ -n "${R_SRC[$r]:-}" ] && continue
-    a="${ATTEMPT[$r]:-}"
-    if [ -n "$a" ] && [ "$a" != ratelimited ]; then R_SRC[$r]=err; continue; fi
-    if [[ "${S_DIG[$r]:-}" == sha256:* ]]; then
-        R_DIG[$r]="${S_DIG[$r]}"; R_CRE[$r]="${S_CRE[$r]:--}"; R_SRC[$r]=stale
-        STALE=$((STALE + 1))
-    elif [ "$a" = ratelimited ] || [ -e "$BREAKER" ]; then
-        R_SRC[$r]=ratelimit
-    else
-        R_SRC[$r]=deferred
-    fi
-done
-
-# --------------------------------- phase 2: build dates, only for images that moved
-
-MOVERS=()
-for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
-    [ -n "${R_DIG[$r]:-}" ] || continue
-    [ "${R_CRE[$r]:--}" = "-" ] || continue          # created date already known
-    for ((i = 0; i < ${#REFS[@]}; i++)); do
-        if [ "${REFS[$i]}" = "$r" ] && [ "${LOCALS[$i]}" != "${R_DIG[$r]}" ]; then
-            MOVERS+=("$r"); break
-        fi
-    done
-done
-
 lookup_created() {  # ref, out file, seconds
     local ref="$1" out="$2" raw rc created
     [ -e "$BREAKER" ] && { : > "$out"; return; }
@@ -667,24 +602,141 @@ lookup_created() {  # ref, out file, seconds
     printf '%s\t%s\n' "$ref" "$created" > "$out"
 }
 
-m=0
-for r in ${MOVERS[@]+"${MOVERS[@]}"}; do
-    [ -e "$BREAKER" ] && break
-    while [ "$(jobs -rp | wc -l)" -ge "$MAXPAR" ]; do sleep 0.2; done
-    [ -e "$BREAKER" ] && break
-    secs="$(lookup_secs)" || { TIMED_OUT_RUN=1; break; }
-    m=$((m + 1))
-    lookup_created "$r" "${SCRATCH}/c${m}" "$secs" &
-done
-wait
-for ((i = 1; i <= m; i++)); do
-    IFS=$'\t' read -r r c < "${SCRATCH}/c${i}" 2>/dev/null || continue
-    [ -n "$r" ] && [ -n "$c" ] || continue
-    R_CRE[$r]="$c"
-    [ "${S_DIG[$r]:-}" = "${R_DIG[$r]:-}" ] && S_CRE[$r]="$c"
-done
+reg_lookup() {
+    local r i n m a secs what kind msg c
+    local TO_QUERY MOVERS JITTER TTL
+    # A long TTL means every host refreshes in one burst. Hosts built from the same
+    # image would then all refresh together and hammer the site's shared NAT address,
+    # so shave a stable per-host slice of up to 10% off the TTL. Stable, not random:
+    # a fresh roll each run would expire entries early at random.
+    JITTER=0
+    if [ "$CACHE_HOURS" -ge 24 ]; then
+        JITTER=$(( $( (hostname 2>/dev/null || cat /etc/hostname 2>/dev/null || echo host) \
+                      | cksum | cut -d' ' -f1 ) % (CACHE_HOURS * 360) ))
+    fi
+    TTL=$(( CACHE_HOURS * 3600 - JITTER ))
 
-save_state
+    mapfile -t UNIQ < <(printf '%s\n' ${REFS[@]+"${REFS[@]}"} | sort -u)
+    for r in ${UNIQ[@]+"${UNIQ[@]}"}; do IN_USE[$r]=1; done
+    # R_DIG: the digest used for this run's comparison; R_SRC: where it came from
+    # (cached, queried, stale) or why there is none (ratelimit, deferred, err).
+
+    TO_QUERY=()
+    for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
+        if [[ "${S_DIG[$r]:-}" == sha256:* ]] && [ "${S_ERR[$r]:-}" = none ] && [ $(( NOW - ${S_OK[$r]:-0} )) -lt "$TTL" ]; then
+            R_DIG[$r]="${S_DIG[$r]}"; R_CRE[$r]="${S_CRE[$r]:--}"; R_SRC[$r]=cached
+            CACHED=$((CACHED + 1))
+        else
+            TO_QUERY+=("$r")
+        fi
+    done
+    n=0
+    for r in ${TO_QUERY[@]+"${TO_QUERY[@]}"}; do
+        [ -e "$BREAKER" ] && break
+        while [ "$(jobs -rp | wc -l)" -ge "$MAXPAR" ]; do sleep 0.2; done
+        [ -e "$BREAKER" ] && break
+        secs="$(lookup_secs)" || { TIMED_OUT_RUN=1; break; }
+        n=$((n + 1)); QUERIED=$((QUERIED + 1))
+        lookup_digest "$r" "${SCRATCH}/d${n}" "$secs" &
+    done
+    wait
+    for ((i = 1; i <= n; i++)); do
+        IFS=$'\t' read -r r what kind msg < "${SCRATCH}/d${i}" 2>/dev/null || continue
+        [ -n "$r" ] || continue
+        case "$what" in
+            sha256:*)
+                ATTEMPT[$r]=ok; R_DIG[$r]="$what"; R_SRC[$r]=queried
+                [ "${S_DIG[$r]:-}" = "$what" ] && [ "${S_CRE[$r]:--}" != "-" ] && R_CRE[$r]="${S_CRE[$r]}"
+                S_DIG[$r]="$what"; S_OK[$r]="$NOW"; S_ERR[$r]=none; S_SINCE[$r]=0
+                [ -n "${R_CRE[$r]:-}" ] || S_CRE[$r]="-"
+                ;;
+            ERR)
+                ATTEMPT[$r]="$kind"; R_MSG[$r]="$msg"
+                if [ -z "${S_OK[$r]+x}" ]; then S_DIG[$r]="-"; S_CRE[$r]="-"; S_OK[$r]=0; S_ERR[$r]=none; S_SINCE[$r]=0; fi
+                if [ "${S_ERR[$r]:-none}" = none ]; then S_SINCE[$r]="$NOW"; fi
+                S_ERR[$r]="$kind"
+                ;;
+        esac
+    done
+
+    # No answer this run (rate limited, cut short by the breaker or the time limit):
+    # a stale answer beats no answer, so fall back to whatever we knew before. A
+    # lookup that failed for another reason is a real failure: unreadable, as before.
+    STALE=0
+    for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
+        [ -n "${R_SRC[$r]:-}" ] && continue
+        a="${ATTEMPT[$r]:-}"
+        if [ -n "$a" ] && [ "$a" != ratelimited ]; then R_SRC[$r]=err; continue; fi
+        if [[ "${S_DIG[$r]:-}" == sha256:* ]]; then
+            R_DIG[$r]="${S_DIG[$r]}"; R_CRE[$r]="${S_CRE[$r]:--}"; R_SRC[$r]=stale
+            STALE=$((STALE + 1))
+        elif [ "$a" = ratelimited ] || [ -e "$BREAKER" ]; then
+            R_SRC[$r]=ratelimit
+        else
+            R_SRC[$r]=deferred
+        fi
+    done
+    MOVERS=()
+    for r in ${UNIQ[@]+"${UNIQ[@]}"}; do
+        [ -n "${R_DIG[$r]:-}" ] || continue
+        [ "${R_CRE[$r]:--}" = "-" ] || continue          # created date already known
+        for ((i = 0; i < ${#REFS[@]}; i++)); do
+            if [ "${REFS[$i]}" = "$r" ] && [ "${LOCALS[$i]}" != "${R_DIG[$r]}" ]; then
+                MOVERS+=("$r"); break
+            fi
+        done
+    done
+    m=0
+    for r in ${MOVERS[@]+"${MOVERS[@]}"}; do
+        [ -e "$BREAKER" ] && break
+        while [ "$(jobs -rp | wc -l)" -ge "$MAXPAR" ]; do sleep 0.2; done
+        [ -e "$BREAKER" ] && break
+        secs="$(lookup_secs)" || { TIMED_OUT_RUN=1; break; }
+        m=$((m + 1))
+        lookup_created "$r" "${SCRATCH}/c${m}" "$secs" &
+    done
+    wait
+    for ((i = 1; i <= m; i++)); do
+        IFS=$'\t' read -r r c < "${SCRATCH}/c${i}" 2>/dev/null || continue
+        [ -n "$r" ] && [ -n "$c" ] || continue
+        R_CRE[$r]="$c"
+        [ "${S_DIG[$r]:-}" = "${R_DIG[$r]:-}" ] && S_CRE[$r]="$c"
+    done
+    reg_save
+}
+
+reg_classify() {  # reference, the digest in use
+    local ref="$1" loc="$2" remote created built
+    REG_RESULT=""; REG_WHY=""; REG_AGE=""
+    remote="${R_DIG[$ref]:-}"; created="${R_CRE[$ref]:-}"; [ "$created" = "-" ] && created=""
+    case "${R_SRC[$ref]:-}" in
+        ratelimit) REG_RESULT=unchecked; REG_WHY=ratelimit; return 0 ;;
+        deferred)  REG_RESULT=unchecked; REG_WHY=deferred; return 0 ;;
+        err)       REG_RESULT=unchecked; REG_WHY="${ATTEMPT[$ref]:-other}"; return 0 ;;
+    esac
+    if [ "$remote" = "$loc" ]; then
+        case "$ref" in *@*) REG_RESULT=pinned ;; *) REG_RESULT=current ;; esac
+        return 0
+    fi
+    if [ -n "$created" ]; then
+        built="$(date -d "$created" +%s 2>/dev/null)"
+        [ -n "$built" ] && [ "$built" -gt 0 ] && REG_AGE=$(( (NOW - built) / 86400 ))
+    fi
+    # Unknown or nonsensical build date fails open: report rather than hide.
+    REG_RESULT=behind
+    [ -n "$REG_AGE" ] && [ "$REG_AGE" -lt "$MIN_AGE" ] && REG_RESULT=pending
+    return 0
+}
+# <<< tc-docker registry
+
+if [ "${#NAMES[@]}" -eq 0 ]; then
+    emit 0 "$(printf '%d container(s) running, none checkable (%d excluded, %d without a registry image)' \
+        "$TOTAL" "$EXCLUDED" "${#SKIPPED[@]}")"
+fi
+
+reg_load
+reg_lookup
+
 
 # ------------------------------------------------------------------ classify
 
@@ -695,36 +747,29 @@ for ((i = 0; i < ${#NAMES[@]}; i++)); do
     TAG="$(image_tag "$REF")"
     REMOTE="${R_DIG[$REF]:-}"; CREATED="${R_CRE[$REF]:-}"; [ "$CREATED" = "-" ] && CREATED=""
 
-    case "${R_SRC[$REF]:-}" in
-        ratelimit) RATELIMITED+=("$CNAME"); continue ;;
-        deferred)  DEFERRED+=("$CNAME"); continue ;;
-        err)
-            UNCHECKED+=("$CNAME")
-            diag "${CNAME} (${REF}): registry lookup failed (${ATTEMPT[$REF]:-other})"
-            diag "  ${R_MSG[$REF]:-no detail}"
+    reg_classify "$REF" "$LOCAL"
+    AGE_DAYS="$REG_AGE"
+    case "$REG_RESULT" in
+        unchecked)
+            case "$REG_WHY" in
+                ratelimit) RATELIMITED+=("$CNAME") ;;
+                deferred)  DEFERRED+=("$CNAME") ;;
+                *)  UNCHECKED+=("$CNAME")
+                    diag "${CNAME} (${REF}): registry lookup failed (${ATTEMPT[$REF]:-other})"
+                    diag "  ${R_MSG[$REF]:-no detail}" ;;
+            esac
+            continue ;;
+        current|pinned)
+            if [[ "$TAG" =~ (^|[^a-zA-Z0-9])[vV]?[0-9]+\.[0-9]+ ]]; then
+                PINNED+=("${CNAME}:${TAG}")
+            else
+                CURRENT+=("${CNAME}:${TAG}")
+            fi
+            continue ;;
+        pending)
+            PENDING+=("${CNAME}:${TAG} (${AGE_DAYS}d)")
             continue ;;
     esac
-
-    if [ "$REMOTE" = "$LOCAL" ]; then
-        if [[ "$TAG" =~ (^|[^a-zA-Z0-9])[vV]?[0-9]+\.[0-9]+ ]]; then
-            PINNED+=("${CNAME}:${TAG}")
-        else
-            CURRENT+=("${CNAME}:${TAG}")
-        fi
-        continue
-    fi
-
-    AGE_DAYS=""
-    if [ -n "$CREATED" ]; then
-        BUILT="$(date -d "$CREATED" +%s 2>/dev/null)"
-        [ -n "$BUILT" ] && [ "$BUILT" -gt 0 ] && AGE_DAYS=$(( (NOW - BUILT) / 86400 ))
-    fi
-
-    # Unknown or nonsensical build date fails open: report rather than hide.
-    if [ -n "$AGE_DAYS" ] && [ "$AGE_DAYS" -lt "$MIN_AGE" ]; then
-        PENDING+=("${CNAME}:${TAG} (${AGE_DAYS}d)")
-        continue
-    fi
 
     BEHIND+=("${CNAME}:${TAG}${AGE_DAYS:+ (${AGE_DAYS}d)}")
     diag "${CNAME}"
