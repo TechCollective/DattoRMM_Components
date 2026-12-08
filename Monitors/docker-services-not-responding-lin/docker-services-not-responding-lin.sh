@@ -461,6 +461,344 @@ tc_state_read() {  # name
 }
 # <<< tc-docker monitor state
 
+# >>> tc-docker service checks: identical in the Services monitor and the image updater; change them together.
+# Builds the checks that apply to a set of containers, and makes one. It prints no result, exits
+# nowhere and reads no state: it fills the arrays below and returns codes.
+# What the caller gives it:
+#   variables   DOCKER (the docker binary), PROBE_TIMEOUT (seconds, one probe), CHECK_PORTS,
+#               CHECK_ROUTES and CHECK_SOFTWARE (yes or no)
+#   function    tc_svc_left_out ID NAME: returns 0 to leave a container out of the checks (the
+#               caller counts it); a caller with nothing to leave out defines it as "return 1"
+#   the caller  keeps its own deadline: it calls tc_svc_run for one check at a time
+# Use, for any set of containers (a subset is the same call with only those ids):
+#   INSPECT_RAW=$(docker inspect --format "$INSPECT_FMT" ID...); tc_svc_load "$(tc_svc_facts "$INSPECT_RAW")"
+#   tc_svc_entry; tc_svc_build; then for each index i of CK_KEY: tc_svc_run i
+# Results: ORDER (the containers kept) and the C_* arrays by id; CK_KEY, CK_DESC, CK_CLASS, CK_KIND,
+# CK_A, CK_B, CK_C (one entry per check); HAS_CHECK by id (1, or skip); notes in BAD_LABELS,
+# skipped_count, routes_no_curl, routes_no_entry and ports_no_address; ENTRY_* name the local Traefik.
+# tc_svc_run sets PROBE_DETAIL and returns 0 passed, 1 failed, 2 could not be made.
+
+# One record per line, tab-separated, every value JSON-encoded by Docker so
+# that nothing in a name, label or address can add a line or a field:
+#   C id name image network-mode     L id label-key label-value
+#   P id container-port host-ip host-port     N id ip-address
+# The template ranges over maps and never addresses a map key.
+INSPECT_FMT='C{{"\t"}}{{.Id}}{{"\t"}}{{json .Name}}{{"\t"}}{{json .Config.Image}}{{"\t"}}{{json .HostConfig.NetworkMode}}{{"\n"}}{{range $k, $v := .Config.Labels}}L{{"\t"}}{{$.Id}}{{"\t"}}{{json $k}}{{"\t"}}{{json $v}}{{"\n"}}{{end}}{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}P{{"\t"}}{{$.Id}}{{"\t"}}{{json $p}}{{"\t"}}{{json .HostIp}}{{"\t"}}{{json .HostPort}}{{"\n"}}{{end}}{{end}}{{range $n, $c := .NetworkSettings.Networks}}N{{"\t"}}{{$.Id}}{{"\t"}}{{json $c.IPAddress}}{{"\n"}}{{end}}'
+
+# Decodes and checks every value; a value that is not plain is dropped.
+tc_svc_facts() {  # the docker inspect output
+    printf '%s\n' "$1" | awk -F '\t' '
+    function dec(s,   t) {
+        if (s !~ /^".*"$/) return BAD
+        t = substr(s, 2, length(s) - 2)
+        gsub(/\\u0026/, "\\&", t); gsub(/\\u003c/, "<", t); gsub(/\\u003e/, ">", t)
+        gsub(/\\\\/, "\002", t); gsub(/\\"/, "\"", t)
+        if (index(t, "\\")) return BAD
+        gsub(/\002/, "\\\\", t)
+        if (t ~ /[\001-\037]/) return BAD
+        return t
+    }
+    BEGIN { OFS = "\t"; BAD = "\001" }
+    $2 !~ /^[0-9a-f]+$/ { next }
+    $1 == "C" && NF == 5 {
+        name = dec($3); sub(/^\//, "", name)
+        if (name !~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/) name = substr($2, 1, 12)
+        img = dec($4); if (img == BAD) img = ""
+        sub(/@.*/, "", img); n = split(img, a, "/"); b = (n > 0) ? a[n] : ""; sub(/:.*/, "", b); b = tolower(b)
+        if (b !~ /^[a-z0-9][a-z0-9_.-]*$/) b = "-"
+        print "C", $2, name, b, (dec($5) == "host") ? "host" : "other"
+        next
+    }
+    $1 == "L" && NF == 4 {
+        k = dec($3)
+        if (k !~ /^(traefik\.enable|traefik\.http\.routers\.[A-Za-z0-9_@-]+\.rule|tc\.check\.(skip|ports|routes|software|http|tcp|exec))$/) next
+        v = dec($4); if (v == BAD) v = "\001"
+        print "L", $2, k, v
+        next
+    }
+    $1 == "P" && NF == 5 {
+        p = dec($3); hip = dec($4); hp = dec($5)
+        if (p !~ /^[0-9]+\/tcp$/ || hp !~ /^[0-9]+$/) next
+        sub(/\/tcp$/, "", p)
+        if (hip !~ /^[0-9a-fA-F.:]*$/) hip = ""
+        print "P", $2, p, (hip == "") ? "-" : hip, hp
+        next
+    }
+    $1 == "N" && NF == 3 {
+        ip = dec($3)
+        if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print "N", $2, ip
+    }'
+}
+
+ORDER=()
+declare -A C_NAME=() C_IMG=() C_NET=() C_IP=() C_PORTS=() C_PUB=() C_HOSTS=() C_RPATH=()
+declare -A C_SKIP=() C_OFF_PORTS=() C_OFF_ROUTES=() C_OFF_SOFTWARE=() C_L_HTTP=() C_L_TCP=() C_L_EXEC=()
+BAD_LABELS=""
+skipped_count=0
+
+note_bad_label() {  # container name, label key
+    case "$BAD_LABELS" in
+        *"$1 $2"*) ;;
+        *) BAD_LABELS="${BAD_LABELS:+$BAD_LABELS, }$1 $2" ;;
+    esac
+}
+# prints true or false for a label value, or returns 1
+label_bool() {
+    case "${1,,}" in
+        true|yes|1) printf 'true' ;;
+        false|no|0) printf 'false' ;;
+        *) return 1 ;;
+    esac
+}
+HOST_RE='^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$'
+PATH_RE='^/[A-Za-z0-9._~/%?=&+:@,-]{0,200}$'
+
+tc_svc_load() {  # the output of tc_svc_facts
+    local f_type f_id f_a f_b f_c l_name l_v r_host r_path
+    ORDER=()
+    C_NAME=(); C_IMG=(); C_NET=(); C_IP=(); C_PORTS=(); C_PUB=(); C_HOSTS=(); C_RPATH=()
+    C_SKIP=(); C_OFF_PORTS=(); C_OFF_ROUTES=(); C_OFF_SOFTWARE=(); C_L_HTTP=(); C_L_TCP=(); C_L_EXEC=()
+    BAD_LABELS=""
+    while IFS=$'\t' read -r f_type f_id f_a f_b f_c; do
+        case "$f_type" in
+            C)  tc_svc_left_out "$f_id" "$f_a" && continue
+                ORDER+=("$f_id")
+                C_NAME["$f_id"]="$f_a"; C_IMG["$f_id"]="$f_b"; C_NET["$f_id"]="$f_c"
+                ;;
+            N)  [ -n "${C_NAME[$f_id]:-}" ] && [ -z "${C_IP[$f_id]:-}" ] && C_IP["$f_id"]="$f_a" ;;
+            P)  [ -n "${C_NAME[$f_id]:-}" ] || continue
+                case " ${C_PORTS[$f_id]:-} " in *" $f_a "*) ;; *) C_PORTS["$f_id"]="${C_PORTS[$f_id]:-} $f_a" ;; esac
+                C_PUB["$f_id"]="${C_PUB[$f_id]:-} $f_a,$f_b,$f_c"
+                ;;
+            L)  [ -n "${C_NAME[$f_id]:-}" ] || continue
+                l_name="${C_NAME[$f_id]}"
+                if [ "$f_b" = $'\001' ]; then note_bad_label "$l_name" "$f_a"; continue; fi
+                case "$f_a" in
+                    tc.check.skip)
+                        l_v="$(label_bool "$f_b")" || { note_bad_label "$l_name" "$f_a"; continue; }
+                        [ "$l_v" = true ] && C_SKIP["$f_id"]=1 ;;
+                    tc.check.ports|tc.check.routes|tc.check.software)
+                        l_v="$(label_bool "$f_b")" || { note_bad_label "$l_name" "$f_a"; continue; }
+                        if [ "$l_v" = false ]; then
+                            case "$f_a" in
+                                tc.check.ports) C_OFF_PORTS["$f_id"]=1 ;;
+                                tc.check.routes) C_OFF_ROUTES["$f_id"]=1 ;;
+                                *) C_OFF_SOFTWARE["$f_id"]=1 ;;
+                            esac
+                        fi ;;
+                    traefik.enable)
+                        [ "${f_b,,}" = false ] && C_OFF_ROUTES["$f_id"]=1 ;;
+                    tc.check.http)
+                        if [[ "$f_b" =~ $PATH_RE ]] || { [[ "$f_b" =~ ^[0-9]{1,5}/ ]] && [[ "/${f_b#*/}" =~ $PATH_RE ]]; }; then
+                            C_L_HTTP["$f_id"]="$f_b"
+                        else
+                            note_bad_label "$l_name" "$f_a"
+                        fi ;;
+                    tc.check.tcp)
+                        if [[ "${f_b// /}" =~ ^[0-9]{1,5}(,[0-9]{1,5}){0,9}$ ]]; then
+                            C_L_TCP["$f_id"]="${f_b// /}"
+                        else
+                            note_bad_label "$l_name" "$f_a"
+                        fi ;;
+                    tc.check.exec)
+                        if [ -n "$f_b" ] && [ "${#f_b}" -le 500 ]; then
+                            C_L_EXEC["$f_id"]="$f_b"
+                        else
+                            note_bad_label "$l_name" "$f_a"
+                        fi ;;
+                    traefik.http.routers.*.rule)
+                        # Host(`a`) and Host(`a`, `b`); HostRegexp is not a name to ask for.
+                        while IFS= read -r r_host; do
+                            [[ "$r_host" =~ $HOST_RE ]] || continue
+                            case " ${C_HOSTS[$f_id]:-} " in *" $r_host "*) ;; *) C_HOSTS["$f_id"]="${C_HOSTS[$f_id]:-} $r_host" ;; esac
+                        done < <(printf '%s\n' "$f_b" | grep -oE 'Host\([^)]*\)' | grep -oE '[`"][^`"]+[`"]' | tr -d '`"')
+                        if [ -z "${C_RPATH[$f_id]:-}" ]; then
+                            r_path="$(printf '%s\n' "$f_b" | grep -oE 'Path(Prefix)?\([`"][^`"]+[`"]' | head -1 | sed -E 's/^Path(Prefix)?\([`"]//; s/[`"]$//')"
+                            [[ "$r_path" =~ $PATH_RE ]] && C_RPATH["$f_id"]="$r_path"
+                        fi ;;
+                esac ;;
+        esac
+    done <<< "$1"
+}
+
+PROBE_DETAIL=""
+CURL="$(command -v curl 2>/dev/null || true)"
+
+tcp_probe() {  # address, port
+    timeout -k 1 "$PROBE_TIMEOUT" "${BASH:-bash}" -c 'exec 3<>"/dev/tcp/$1/$2"' tc-probe "$1" "$2" >/dev/null 2>&1
+    case $? in
+        0) PROBE_DETAIL="accepted a connection"; return 0 ;;
+        124|137) PROBE_DETAIL="no answer on $1:$2 within $PROBE_TIMEOUT seconds"; return 1 ;;
+        *) PROBE_DETAIL="nothing accepts connections on $1:$2"; return 1 ;;
+    esac
+}
+http_probe() {  # url, host:port:address for --resolve or empty, lenient|strict
+    local code rc
+    if [ -n "$2" ]; then
+        code="$(timeout -k 2 "$((PROBE_TIMEOUT + 2))" "$CURL" -sS -k -o /dev/null -w '%{http_code}' --max-time "$PROBE_TIMEOUT" --resolve "$2" "$1" 2>/dev/null)"; rc=$?
+    else
+        code="$(timeout -k 2 "$((PROBE_TIMEOUT + 2))" "$CURL" -sS -k -o /dev/null -w '%{http_code}' --max-time "$PROBE_TIMEOUT" "$1" 2>/dev/null)"; rc=$?
+    fi
+    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
+    if [ "$rc" -ne 0 ] || [ "$code" = 000 ]; then
+        PROBE_DETAIL="no HTTP answer within $PROBE_TIMEOUT seconds"
+        [ "$rc" -eq 7 ] && PROBE_DETAIL="connection refused"
+        return 1
+    fi
+    PROBE_DETAIL="HTTP $code"
+    [ "$code" -ge 500 ] && return 1
+    [ "$3" = strict ] && [ "$code" -ge 400 ] && return 1
+    return 0
+}
+exec_probe() {  # container id, shell command, known|label
+    local rc
+    timeout -k 2 "$PROBE_TIMEOUT" "$DOCKER" exec "$1" sh -c "$2" </dev/null >/dev/null 2>&1
+    rc=$?
+    case "$rc" in
+        0) PROBE_DETAIL="exit 0"; return 0 ;;
+        124|137) PROBE_DETAIL="no answer within $PROBE_TIMEOUT seconds"; return 1 ;;
+        126|127)
+            PROBE_DETAIL="the command could not be run in the container"
+            [ "$3" = known ] && return 2
+            return 1 ;;
+        *) PROBE_DETAIL="the command failed (exit $rc)"; return 1 ;;
+    esac
+}
+
+
+ENTRY_SCHEME=""; ENTRY_ADDR=""; ENTRY_PORT=""; ENTRY_FROM=""
+tc_svc_entry() {  # the local Traefik, where a router's hostname is asked for
+    local c_id e_https e_http pub p_c p_hip p_hp
+    ENTRY_SCHEME=""; ENTRY_ADDR=""; ENTRY_PORT=""; ENTRY_FROM=""
+    for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
+        [ "${C_IMG[$c_id]}" = traefik ] || continue
+        e_https=""; e_http=""
+        for pub in ${C_PUB[$c_id]:-}; do
+            IFS=, read -r p_c p_hip p_hp <<< "$pub"
+            case "$p_hip" in -|0.0.0.0|::|'') p_hip=127.0.0.1 ;; *:*) continue ;; esac
+            if [ "$p_hp" = 443 ] || { [ "$p_c" = 443 ] && [ -z "$e_https" ]; }; then e_https="$p_hip $p_hp"; fi
+            if [ "$p_hp" = 80 ] || { [ "$p_c" = 80 ] && [ -z "$e_http" ]; }; then e_http="$p_hip $p_hp"; fi
+        done
+        if [ -z "$e_https$e_http" ] && [ "${C_NET[$c_id]}" = host ]; then
+            if tcp_probe 127.0.0.1 443; then e_https="127.0.0.1 443"
+            elif tcp_probe 127.0.0.1 80; then e_http="127.0.0.1 80"; fi
+        fi
+        if [ -n "$e_https" ]; then ENTRY_SCHEME=https; read -r ENTRY_ADDR ENTRY_PORT <<< "$e_https"
+        elif [ -n "$e_http" ]; then ENTRY_SCHEME=http; read -r ENTRY_ADDR ENTRY_PORT <<< "$e_http"
+        else continue; fi
+        ENTRY_FROM="${C_NAME[$c_id]}"
+        break
+    done
+}
+
+CK_KEY=(); CK_DESC=(); CK_CLASS=(); CK_KIND=(); CK_A=(); CK_B=(); CK_C=()
+declare -A HAS_CHECK=()
+routes_no_curl=0
+routes_no_entry=0
+ports_no_address=0
+
+add_check() {  # container id, class, kind, short description, a, b, c
+    local key="${C_NAME[$1]}|$2:$4"
+    key="${key//[^A-Za-z0-9_.:\/|-]/_}"
+    CK_KEY+=("${key:0:250}"); CK_DESC+=("${C_NAME[$1]} $4"); CK_CLASS+=("$2"); CK_KIND+=("$3")
+    CK_A+=("$5"); CK_B+=("$6"); CK_C+=("$7")
+    HAS_CHECK["$1"]=1
+}
+
+tc_svc_build() {  # which checks apply to which container
+    local c_id c_ip c_port r_host r_path
+    CK_KEY=(); CK_DESC=(); CK_CLASS=(); CK_KIND=(); CK_A=(); CK_B=(); CK_C=()
+    HAS_CHECK=(); skipped_count=0; routes_no_curl=0; routes_no_entry=0; ports_no_address=0
+    for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
+        if [ -n "${C_SKIP[$c_id]:-}" ]; then skipped_count=$((skipped_count + 1)); HAS_CHECK["$c_id"]=skip; continue; fi
+        c_ip="${C_IP[$c_id]:-}"
+
+        # Published ports, asked on the container's own address: Docker's port
+        # forwarder accepts a connection on the host side whatever the container does.
+        if [ "$CHECK_PORTS" = yes ] && [ -z "${C_OFF_PORTS[$c_id]:-}" ]; then
+            for c_port in ${C_PORTS[$c_id]:-}; do
+                if [ -n "$c_ip" ]; then
+                    add_check "$c_id" port tcp "port $c_port" "$c_ip" "$c_port" ""
+                else
+                    ports_no_address=$((ports_no_address + 1))
+                fi
+            done
+        fi
+
+        # Traefik routes, asked through the local Traefik by hostname.
+        if [ "$CHECK_ROUTES" = yes ] && [ -z "${C_OFF_ROUTES[$c_id]:-}" ] && [ -n "${C_HOSTS[$c_id]:-}" ]; then
+            r_path="${C_RPATH[$c_id]:-/}"
+            case "${C_L_HTTP[$c_id]:-}" in /*) r_path="${C_L_HTTP[$c_id]}" ;; esac
+            for r_host in ${C_HOSTS[$c_id]}; do
+                if [ -z "$CURL" ]; then routes_no_curl=$((routes_no_curl + 1))
+                elif [ -z "$ENTRY_SCHEME" ]; then routes_no_entry=$((routes_no_entry + 1))
+                else
+                    add_check "$c_id" route http "route $r_host$r_path" \
+                        "$ENTRY_SCHEME://$r_host:$ENTRY_PORT$r_path" "$r_host:$ENTRY_PORT:$ENTRY_ADDR" lenient
+                fi
+            done
+        fi
+
+        # Software recognised by the last part of the image name.
+        if [ "$CHECK_SOFTWARE" = yes ] && [ -z "${C_OFF_SOFTWARE[$c_id]:-}" ]; then
+            case "${C_IMG[$c_id]}" in
+                postgres|postgresql|postgis|timescaledb|pgvector|pg-gvm)
+                    add_check "$c_id" software exec "PostgreSQL (pg_isready)" "$c_id" 'pg_isready -q' known ;;
+                mysql|mariadb|percona|percona-server)
+                    add_check "$c_id" software exec "MySQL/MariaDB (ping)" "$c_id" \
+                        'if command -v mariadb-admin >/dev/null 2>&1; then mariadb-admin ping; elif command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping; else exit 127; fi' known ;;
+                redis|valkey|keydb)
+                    add_check "$c_id" software exec "Redis (ping)" "$c_id" \
+                        'for c in redis-cli valkey-cli keydb-cli; do if command -v "$c" >/dev/null 2>&1; then case "$("$c" ping 2>&1)" in *PONG*|*NOAUTH*) exit 0 ;; *) exit 1 ;; esac; fi; done; exit 127' known ;;
+                mongo|mongodb|mongodb-community-server)
+                    add_check "$c_id" software exec "MongoDB (ping)" "$c_id" \
+                        'for c in mongosh mongo; do if command -v "$c" >/dev/null 2>&1; then exec "$c" --quiet --eval "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"; fi; done; exit 127' known ;;
+                influxdb)
+                    if [ -n "$CURL" ] && [ -n "$c_ip" ]; then
+                        add_check "$c_id" software http "InfluxDB (/ping)" "http://$c_ip:8086/ping" "" strict
+                    fi ;;
+                grafana|grafana-oss|grafana-enterprise)
+                    if [ -n "$CURL" ] && [ -n "$c_ip" ]; then
+                        add_check "$c_id" software http "Grafana (/api/health)" "http://$c_ip:3000/api/health" "" strict
+                    fi ;;
+            esac
+        fi
+
+        # Checks a tc.check.* label asks for.
+        if [ -n "${C_L_TCP[$c_id]:-}" ]; then
+            if [ -n "$c_ip" ]; then
+                for c_port in ${C_L_TCP[$c_id]//,/ }; do
+                    add_check "$c_id" label tcp "tcp $c_port" "$c_ip" "$c_port" ""
+                done
+            else
+                note_bad_label "${C_NAME[$c_id]}" "tc.check.tcp (the container has no address of its own)"
+            fi
+        fi
+        case "${C_L_HTTP[$c_id]:-}" in
+            [0-9]*)
+                if [ -z "$CURL" ]; then routes_no_curl=$((routes_no_curl + 1))
+                elif [ -n "$c_ip" ]; then
+                    add_check "$c_id" label http "http ${C_L_HTTP[$c_id]}" "http://$c_ip:${C_L_HTTP[$c_id]%%/*}/${C_L_HTTP[$c_id]#*/}" "" lenient
+                else
+                    note_bad_label "${C_NAME[$c_id]}" "tc.check.http (the container has no address of its own)"
+                fi ;;
+        esac
+        if [ -n "${C_L_EXEC[$c_id]:-}" ]; then
+            add_check "$c_id" label exec "exec" "$c_id" "${C_L_EXEC[$c_id]}" label
+        fi
+    done
+}
+
+tc_svc_run() {  # index
+    case "${CK_KIND[$1]}" in
+        tcp) tcp_probe "${CK_A[$1]}" "${CK_B[$1]}" ;;
+        http) http_probe "${CK_A[$1]}" "${CK_B[$1]}" "${CK_C[$1]}" ;;
+        exec) exec_probe "${CK_A[$1]}" "${CK_B[$1]}" "${CK_C[$1]}" ;;
+        *) PROBE_DETAIL="unknown check"; return 2 ;;
+    esac
+}
+# <<< tc-docker service checks
+
 NOW_EPOCH="$(date +%s)"
 
 declare -A PREV_STREAK=() SEEN_FIRST=() SEEN_LAST=()
@@ -528,12 +866,6 @@ if [ "${#IDS[@]}" -eq 0 ]; then
     emit 0 "No containers running; nothing to check${STATE_NOTE}"
 fi
 
-# One record per line, tab-separated, every value JSON-encoded by Docker so
-# that nothing in a name, label or address can add a line or a field:
-#   C id name image network-mode     L id label-key label-value
-#   P id container-port host-ip host-port     N id ip-address
-# The template ranges over maps and never addresses a map key.
-INSPECT_FMT='C{{"\t"}}{{.Id}}{{"\t"}}{{json .Name}}{{"\t"}}{{json .Config.Image}}{{"\t"}}{{json .HostConfig.NetworkMode}}{{"\n"}}{{range $k, $v := .Config.Labels}}L{{"\t"}}{{$.Id}}{{"\t"}}{{json $k}}{{"\t"}}{{json $v}}{{"\n"}}{{end}}{{range $p, $b := .NetworkSettings.Ports}}{{range $b}}P{{"\t"}}{{$.Id}}{{"\t"}}{{json $p}}{{"\t"}}{{json .HostIp}}{{"\t"}}{{json .HostPort}}{{"\n"}}{{end}}{{end}}{{range $n, $c := .NetworkSettings.Networks}}N{{"\t"}}{{$.Id}}{{"\t"}}{{json $c.IPAddress}}{{"\n"}}{{end}}'
 
 INSPECT_RAW=""
 inspect_ok=0
@@ -585,326 +917,37 @@ if [ "$USE_IGNORE" = yes ] && { [ -e "$IGNORE_FILE" ] || [ -L "$IGNORE_FILE" ]; 
     fi
 fi
 
-# Decodes and checks every value; a value that is not plain is dropped.
-FACTS="$(printf '%s\n' "$INSPECT_RAW" | awk -F '\t' '
-    function dec(s,   t) {
-        if (s !~ /^".*"$/) return BAD
-        t = substr(s, 2, length(s) - 2)
-        gsub(/\\u0026/, "\\&", t); gsub(/\\u003c/, "<", t); gsub(/\\u003e/, ">", t)
-        gsub(/\\\\/, "\002", t); gsub(/\\"/, "\"", t)
-        if (index(t, "\\")) return BAD
-        gsub(/\002/, "\\\\", t)
-        if (t ~ /[\001-\037]/) return BAD
-        return t
-    }
-    BEGIN { OFS = "\t"; BAD = "\001" }
-    $2 !~ /^[0-9a-f]+$/ { next }
-    $1 == "C" && NF == 5 {
-        name = dec($3); sub(/^\//, "", name)
-        if (name !~ /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/) name = substr($2, 1, 12)
-        img = dec($4); if (img == BAD) img = ""
-        sub(/@.*/, "", img); n = split(img, a, "/"); b = (n > 0) ? a[n] : ""; sub(/:.*/, "", b); b = tolower(b)
-        if (b !~ /^[a-z0-9][a-z0-9_.-]*$/) b = "-"
-        print "C", $2, name, b, (dec($5) == "host") ? "host" : "other"
-        next
-    }
-    $1 == "L" && NF == 4 {
-        k = dec($3)
-        if (k !~ /^(traefik\.enable|traefik\.http\.routers\.[A-Za-z0-9_@-]+\.rule|tc\.check\.(skip|ports|routes|software|http|tcp|exec))$/) next
-        v = dec($4); if (v == BAD) v = "\001"
-        print "L", $2, k, v
-        next
-    }
-    $1 == "P" && NF == 5 {
-        p = dec($3); hip = dec($4); hp = dec($5)
-        if (p !~ /^[0-9]+\/tcp$/ || hp !~ /^[0-9]+$/) next
-        sub(/\/tcp$/, "", p)
-        if (hip !~ /^[0-9a-fA-F.:]*$/) hip = ""
-        print "P", $2, p, (hip == "") ? "-" : hip, hp
-        next
-    }
-    $1 == "N" && NF == 3 {
-        ip = dec($3)
-        if (ip ~ /^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$/) print "N", $2, ip
-    }')"
+FACTS="$(tc_svc_facts "$INSPECT_RAW")"
 
-ORDER=()
-declare -A C_NAME=() C_IMG=() C_NET=() C_IP=() C_PORTS=() C_PUB=() C_HOSTS=() C_RPATH=()
-declare -A C_SKIP=() C_OFF_PORTS=() C_OFF_ROUTES=() C_OFF_SOFTWARE=() C_L_HTTP=() C_L_TCP=() C_L_EXEC=()
-BAD_LABELS=""
 excluded_count=0
 ignored_count=0
-skipped_count=0
 
-note_bad_label() {  # container name, label key
-    case "$BAD_LABELS" in
-        *"$1 $2"*) ;;
-        *) BAD_LABELS="${BAD_LABELS:+$BAD_LABELS, }$1 $2" ;;
-    esac
-}
-# prints true or false for a label value, or returns 1
-label_bool() {
-    case "${1,,}" in
-        true|yes|1) printf 'true' ;;
-        false|no|0) printf 'false' ;;
-        *) return 1 ;;
-    esac
-}
-HOST_RE='^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$'
-PATH_RE='^/[A-Za-z0-9._~/%?=&+:@,-]{0,200}$'
-
-while IFS=$'\t' read -r f_type f_id f_a f_b f_c; do
-    case "$f_type" in
-        C)  if [ -n "$EXCLUDE_PATTERN" ] && printf '%s' "$f_a" | grep -Eq -- "$EXCLUDE_PATTERN" 2>/dev/null; then
-                excluded_count=$((excluded_count + 1))
-                continue
-            fi
-            # An unreadable key is matched against nothing, as in the Containers monitor.
-            if [ "$IGNORE_ON" -eq 1 ] && [[ "${C_KEY[$f_id]:-}" =~ $KEY_RE ]] && tc_ignored "${C_KEY[$f_id]}"; then
-                ignored_count=$((ignored_count + 1))
-                continue
-            fi
-            ORDER+=("$f_id")
-            C_NAME["$f_id"]="$f_a"; C_IMG["$f_id"]="$f_b"; C_NET["$f_id"]="$f_c"
-            ;;
-        N)  [ -n "${C_NAME[$f_id]:-}" ] && [ -z "${C_IP[$f_id]:-}" ] && C_IP["$f_id"]="$f_a" ;;
-        P)  [ -n "${C_NAME[$f_id]:-}" ] || continue
-            case " ${C_PORTS[$f_id]:-} " in *" $f_a "*) ;; *) C_PORTS["$f_id"]="${C_PORTS[$f_id]:-} $f_a" ;; esac
-            C_PUB["$f_id"]="${C_PUB[$f_id]:-} $f_a,$f_b,$f_c"
-            ;;
-        L)  [ -n "${C_NAME[$f_id]:-}" ] || continue
-            l_name="${C_NAME[$f_id]}"
-            if [ "$f_b" = $'\001' ]; then note_bad_label "$l_name" "$f_a"; continue; fi
-            case "$f_a" in
-                tc.check.skip)
-                    l_v="$(label_bool "$f_b")" || { note_bad_label "$l_name" "$f_a"; continue; }
-                    [ "$l_v" = true ] && C_SKIP["$f_id"]=1 ;;
-                tc.check.ports|tc.check.routes|tc.check.software)
-                    l_v="$(label_bool "$f_b")" || { note_bad_label "$l_name" "$f_a"; continue; }
-                    if [ "$l_v" = false ]; then
-                        case "$f_a" in
-                            tc.check.ports) C_OFF_PORTS["$f_id"]=1 ;;
-                            tc.check.routes) C_OFF_ROUTES["$f_id"]=1 ;;
-                            *) C_OFF_SOFTWARE["$f_id"]=1 ;;
-                        esac
-                    fi ;;
-                traefik.enable)
-                    [ "${f_b,,}" = false ] && C_OFF_ROUTES["$f_id"]=1 ;;
-                tc.check.http)
-                    if [[ "$f_b" =~ $PATH_RE ]] || { [[ "$f_b" =~ ^[0-9]{1,5}/ ]] && [[ "/${f_b#*/}" =~ $PATH_RE ]]; }; then
-                        C_L_HTTP["$f_id"]="$f_b"
-                    else
-                        note_bad_label "$l_name" "$f_a"
-                    fi ;;
-                tc.check.tcp)
-                    if [[ "${f_b// /}" =~ ^[0-9]{1,5}(,[0-9]{1,5}){0,9}$ ]]; then
-                        C_L_TCP["$f_id"]="${f_b// /}"
-                    else
-                        note_bad_label "$l_name" "$f_a"
-                    fi ;;
-                tc.check.exec)
-                    if [ -n "$f_b" ] && [ "${#f_b}" -le 500 ]; then
-                        C_L_EXEC["$f_id"]="$f_b"
-                    else
-                        note_bad_label "$l_name" "$f_a"
-                    fi ;;
-                traefik.http.routers.*.rule)
-                    # Host(`a`) and Host(`a`, `b`); HostRegexp is not a name to ask for.
-                    while IFS= read -r r_host; do
-                        [[ "$r_host" =~ $HOST_RE ]] || continue
-                        case " ${C_HOSTS[$f_id]:-} " in *" $r_host "*) ;; *) C_HOSTS["$f_id"]="${C_HOSTS[$f_id]:-} $r_host" ;; esac
-                    done < <(printf '%s\n' "$f_b" | grep -oE 'Host\([^)]*\)' | grep -oE '[`"][^`"]+[`"]' | tr -d '`"')
-                    if [ -z "${C_RPATH[$f_id]:-}" ]; then
-                        r_path="$(printf '%s\n' "$f_b" | grep -oE 'Path(Prefix)?\([`"][^`"]+[`"]' | head -1 | sed -E 's/^Path(Prefix)?\([`"]//; s/[`"]$//')"
-                        [[ "$r_path" =~ $PATH_RE ]] && C_RPATH["$f_id"]="$r_path"
-                    fi ;;
-            esac ;;
-    esac
-done <<< "$FACTS"
-
-# --------------------------------------------------------------------------
-# The probes. Each sets PROBE_DETAIL and returns 0 passed, 1 failed, 2 could
-# not be made (the tool it needs is not in the container).
-# --------------------------------------------------------------------------
-
-PROBE_DETAIL=""
-CURL="$(command -v curl 2>/dev/null || true)"
-
-tcp_probe() {  # address, port
-    timeout -k 1 "$PROBE_TIMEOUT" "${BASH:-bash}" -c 'exec 3<>"/dev/tcp/$1/$2"' tc-probe "$1" "$2" >/dev/null 2>&1
-    case $? in
-        0) PROBE_DETAIL="accepted a connection"; return 0 ;;
-        124|137) PROBE_DETAIL="no answer on $1:$2 within $PROBE_TIMEOUT seconds"; return 1 ;;
-        *) PROBE_DETAIL="nothing accepts connections on $1:$2"; return 1 ;;
-    esac
-}
-http_probe() {  # url, host:port:address for --resolve or empty, lenient|strict
-    local code rc
-    if [ -n "$2" ]; then
-        code="$(timeout -k 2 "$((PROBE_TIMEOUT + 2))" "$CURL" -sS -k -o /dev/null -w '%{http_code}' --max-time "$PROBE_TIMEOUT" --resolve "$2" "$1" 2>/dev/null)"; rc=$?
-    else
-        code="$(timeout -k 2 "$((PROBE_TIMEOUT + 2))" "$CURL" -sS -k -o /dev/null -w '%{http_code}' --max-time "$PROBE_TIMEOUT" "$1" 2>/dev/null)"; rc=$?
+# Leaves out a container usrExclude or the host's ignore list names; counts it.
+tc_svc_left_out() {  # id, name
+    if [ -n "$EXCLUDE_PATTERN" ] && printf '%s' "$2" | grep -Eq -- "$EXCLUDE_PATTERN" 2>/dev/null; then
+        excluded_count=$((excluded_count + 1))
+        return 0
     fi
-    [[ "$code" =~ ^[0-9]{3}$ ]] || code=000
-    if [ "$rc" -ne 0 ] || [ "$code" = 000 ]; then
-        PROBE_DETAIL="no HTTP answer within $PROBE_TIMEOUT seconds"
-        [ "$rc" -eq 7 ] && PROBE_DETAIL="connection refused"
-        return 1
+    # An unreadable key is matched against nothing, as in the Containers monitor.
+    if [ "$IGNORE_ON" -eq 1 ] && [[ "${C_KEY[$1]:-}" =~ $KEY_RE ]] && tc_ignored "${C_KEY[$1]}"; then
+        ignored_count=$((ignored_count + 1))
+        return 0
     fi
-    PROBE_DETAIL="HTTP $code"
-    [ "$code" -ge 500 ] && return 1
-    [ "$3" = strict ] && [ "$code" -ge 400 ] && return 1
-    return 0
-}
-exec_probe() {  # container id, shell command, known|label
-    local rc
-    timeout -k 2 "$PROBE_TIMEOUT" "$DOCKER" exec "$1" sh -c "$2" </dev/null >/dev/null 2>&1
-    rc=$?
-    case "$rc" in
-        0) PROBE_DETAIL="exit 0"; return 0 ;;
-        124|137) PROBE_DETAIL="no answer within $PROBE_TIMEOUT seconds"; return 1 ;;
-        126|127)
-            PROBE_DETAIL="the command could not be run in the container"
-            [ "$3" = known ] && return 2
-            return 1 ;;
-        *) PROBE_DETAIL="the command failed (exit $rc)"; return 1 ;;
-    esac
+    return 1
 }
 
-# --------------------------------------------------------------------------
-# The local Traefik: where a router's hostname is asked for
-# --------------------------------------------------------------------------
-
-ENTRY_SCHEME=""; ENTRY_ADDR=""; ENTRY_PORT=""; ENTRY_FROM=""
-for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
-    [ "${C_IMG[$c_id]}" = traefik ] || continue
-    e_https=""; e_http=""
-    for pub in ${C_PUB[$c_id]:-}; do
-        IFS=, read -r p_c p_hip p_hp <<< "$pub"
-        case "$p_hip" in -|0.0.0.0|::|'') p_hip=127.0.0.1 ;; *:*) continue ;; esac
-        if [ "$p_hp" = 443 ] || { [ "$p_c" = 443 ] && [ -z "$e_https" ]; }; then e_https="$p_hip $p_hp"; fi
-        if [ "$p_hp" = 80 ] || { [ "$p_c" = 80 ] && [ -z "$e_http" ]; }; then e_http="$p_hip $p_hp"; fi
-    done
-    if [ -z "$e_https$e_http" ] && [ "${C_NET[$c_id]}" = host ]; then
-        if tcp_probe 127.0.0.1 443; then e_https="127.0.0.1 443"
-        elif tcp_probe 127.0.0.1 80; then e_http="127.0.0.1 80"; fi
-    fi
-    if [ -n "$e_https" ]; then ENTRY_SCHEME=https; read -r ENTRY_ADDR ENTRY_PORT <<< "$e_https"
-    elif [ -n "$e_http" ]; then ENTRY_SCHEME=http; read -r ENTRY_ADDR ENTRY_PORT <<< "$e_http"
-    else continue; fi
-    ENTRY_FROM="${C_NAME[$c_id]}"
-    break
-done
+tc_svc_load "$FACTS"
+tc_svc_entry
 
 # --------------------------------------------------------------------------
 # Which checks apply to which container
 # --------------------------------------------------------------------------
 
-CK_KEY=(); CK_DESC=(); CK_CLASS=(); CK_KIND=(); CK_A=(); CK_B=(); CK_C=()
-declare -A HAS_CHECK=()
-routes_no_curl=0
-routes_no_entry=0
-ports_no_address=0
-
-add_check() {  # container id, class, kind, short description, a, b, c
-    local key="${C_NAME[$1]}|$2:$4"
-    key="${key//[^A-Za-z0-9_.:\/|-]/_}"
-    CK_KEY+=("${key:0:250}"); CK_DESC+=("${C_NAME[$1]} $4"); CK_CLASS+=("$2"); CK_KIND+=("$3")
-    CK_A+=("$5"); CK_B+=("$6"); CK_C+=("$7")
-    HAS_CHECK["$1"]=1
-}
-
-for c_id in ${ORDER[@]+"${ORDER[@]}"}; do
-    if [ -n "${C_SKIP[$c_id]:-}" ]; then skipped_count=$((skipped_count + 1)); HAS_CHECK["$c_id"]=skip; continue; fi
-    c_ip="${C_IP[$c_id]:-}"
-
-    # Published ports, asked on the container's own address: Docker's port
-    # forwarder accepts a connection on the host side whatever the container does.
-    if [ "$CHECK_PORTS" = yes ] && [ -z "${C_OFF_PORTS[$c_id]:-}" ]; then
-        for c_port in ${C_PORTS[$c_id]:-}; do
-            if [ -n "$c_ip" ]; then
-                add_check "$c_id" port tcp "port $c_port" "$c_ip" "$c_port" ""
-            else
-                ports_no_address=$((ports_no_address + 1))
-            fi
-        done
-    fi
-
-    # Traefik routes, asked through the local Traefik by hostname.
-    if [ "$CHECK_ROUTES" = yes ] && [ -z "${C_OFF_ROUTES[$c_id]:-}" ] && [ -n "${C_HOSTS[$c_id]:-}" ]; then
-        r_path="${C_RPATH[$c_id]:-/}"
-        case "${C_L_HTTP[$c_id]:-}" in /*) r_path="${C_L_HTTP[$c_id]}" ;; esac
-        for r_host in ${C_HOSTS[$c_id]}; do
-            if [ -z "$CURL" ]; then routes_no_curl=$((routes_no_curl + 1))
-            elif [ -z "$ENTRY_SCHEME" ]; then routes_no_entry=$((routes_no_entry + 1))
-            else
-                add_check "$c_id" route http "route $r_host$r_path" \
-                    "$ENTRY_SCHEME://$r_host:$ENTRY_PORT$r_path" "$r_host:$ENTRY_PORT:$ENTRY_ADDR" lenient
-            fi
-        done
-    fi
-
-    # Software recognised by the last part of the image name.
-    if [ "$CHECK_SOFTWARE" = yes ] && [ -z "${C_OFF_SOFTWARE[$c_id]:-}" ]; then
-        case "${C_IMG[$c_id]}" in
-            postgres|postgresql|postgis|timescaledb|pgvector|pg-gvm)
-                add_check "$c_id" software exec "PostgreSQL (pg_isready)" "$c_id" 'pg_isready -q' known ;;
-            mysql|mariadb|percona|percona-server)
-                add_check "$c_id" software exec "MySQL/MariaDB (ping)" "$c_id" \
-                    'if command -v mariadb-admin >/dev/null 2>&1; then mariadb-admin ping; elif command -v mysqladmin >/dev/null 2>&1; then mysqladmin ping; else exit 127; fi' known ;;
-            redis|valkey|keydb)
-                add_check "$c_id" software exec "Redis (ping)" "$c_id" \
-                    'for c in redis-cli valkey-cli keydb-cli; do if command -v "$c" >/dev/null 2>&1; then case "$("$c" ping 2>&1)" in *PONG*|*NOAUTH*) exit 0 ;; *) exit 1 ;; esac; fi; done; exit 127' known ;;
-            mongo|mongodb|mongodb-community-server)
-                add_check "$c_id" software exec "MongoDB (ping)" "$c_id" \
-                    'for c in mongosh mongo; do if command -v "$c" >/dev/null 2>&1; then exec "$c" --quiet --eval "quit(db.adminCommand({ping:1}).ok ? 0 : 1)"; fi; done; exit 127' known ;;
-            influxdb)
-                if [ -n "$CURL" ] && [ -n "$c_ip" ]; then
-                    add_check "$c_id" software http "InfluxDB (/ping)" "http://$c_ip:8086/ping" "" strict
-                fi ;;
-            grafana|grafana-oss|grafana-enterprise)
-                if [ -n "$CURL" ] && [ -n "$c_ip" ]; then
-                    add_check "$c_id" software http "Grafana (/api/health)" "http://$c_ip:3000/api/health" "" strict
-                fi ;;
-        esac
-    fi
-
-    # Checks a tc.check.* label asks for.
-    if [ -n "${C_L_TCP[$c_id]:-}" ]; then
-        if [ -n "$c_ip" ]; then
-            for c_port in ${C_L_TCP[$c_id]//,/ }; do
-                add_check "$c_id" label tcp "tcp $c_port" "$c_ip" "$c_port" ""
-            done
-        else
-            note_bad_label "${C_NAME[$c_id]}" "tc.check.tcp (the container has no address of its own)"
-        fi
-    fi
-    case "${C_L_HTTP[$c_id]:-}" in
-        [0-9]*)
-            if [ -z "$CURL" ]; then routes_no_curl=$((routes_no_curl + 1))
-            elif [ -n "$c_ip" ]; then
-                add_check "$c_id" label http "http ${C_L_HTTP[$c_id]}" "http://$c_ip:${C_L_HTTP[$c_id]%%/*}/${C_L_HTTP[$c_id]#*/}" "" lenient
-            else
-                note_bad_label "${C_NAME[$c_id]}" "tc.check.http (the container has no address of its own)"
-            fi ;;
-    esac
-    if [ -n "${C_L_EXEC[$c_id]:-}" ]; then
-        add_check "$c_id" label exec "exec" "$c_id" "${C_L_EXEC[$c_id]}" label
-    fi
-done
+tc_svc_build
 
 # --------------------------------------------------------------------------
 # Make the checks. A failure is tried once more before it counts.
 # --------------------------------------------------------------------------
-
-run_check() {  # index
-    case "${CK_KIND[$1]}" in
-        tcp) tcp_probe "${CK_A[$1]}" "${CK_B[$1]}" ;;
-        http) http_probe "${CK_A[$1]}" "${CK_B[$1]}" "${CK_C[$1]}" ;;
-        exec) exec_probe "${CK_A[$1]}" "${CK_B[$1]}" "${CK_C[$1]}" ;;
-        *) PROBE_DETAIL="unknown check"; return 2 ;;
-    esac
-}
 
 total="${#CK_KEY[@]}"
 passed=0; deferred=0
@@ -922,10 +965,10 @@ while [ "$i" -lt "$total" ]; do
         [ "$prev" -gt 0 ] && NEW_STATE="${NEW_STATE}${key}"$'\t'"${prev}"$'\t'"${NOW_EPOCH}"$'\n'
         i=$((i + 1)); continue
     fi
-    run_check "$i"; rc=$?
+    tc_svc_run "$i"; rc=$?
     if [ "$rc" -eq 1 ] && [ "$(date +%s)" -lt "$PROBE_DEADLINE" ]; then
         sleep 1
-        run_check "$i"; rc=$?
+        tc_svc_run "$i"; rc=$?
     fi
     case "$rc" in
         0)  passed=$((passed + 1))

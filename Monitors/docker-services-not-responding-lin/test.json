@@ -7,7 +7,7 @@
  "steps": [
   {
    "type": "command",
-   "label": "The script carries the shared blocks the other Docker monitors carry (result, bounded, running, state, monitor state) and the block that names a container's key and reads the ignore file (shared), one copy each, and prints no result marker outside the result block",
+   "label": "The script carries the shared blocks the other Docker monitors carry (result, bounded, running, state, monitor state) the block that names a container's key and reads the ignore file (shared) and the block that builds the checks and makes the probes (service checks), one copy each, and prints no result marker outside the result block",
    "outputContains": [
     "result: 1 start, 1 end",
     "bounded: 1 start, 1 end",
@@ -15,10 +15,11 @@
     "state: 1 start, 1 end",
     "monitor state: 1 start, 1 end",
     "shared: 1 start, 1 end",
+    "service checks: 1 start, 1 end",
     "markers printed outside the result block: 0"
    ],
    "timeoutSeconds": 120,
-   "run": "f=Monitors/docker-services-not-responding-lin/docker-services-not-responding-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state' shared; do echo \"$b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b\\$\" $f) end\"; done; echo \"markers printed outside the result block: $(sed '/^# >>> tc-docker result: /,/^# <<< tc-docker result$/d' \"$f\" | grep -v '^[[:space:]]*#' | grep -cE '(Start|End) (Result|Diagnostic)')\""
+   "run": "f=Monitors/docker-services-not-responding-lin/docker-services-not-responding-lin.sh; [ -f \"$f\" ] || { echo \"cannot find $f from $(pwd)\"; exit 1; }; for b in result bounded running state 'monitor state' shared 'service checks'; do echo \"$b: $(grep -c \"^# >>> tc-docker $b: \" $f) start, $(grep -c \"^# <<< tc-docker $b\\$\" $f) end\"; done; echo \"markers printed outside the result block: $(sed '/^# >>> tc-docker result: /,/^# <<< tc-docker result$/d' \"$f\" | grep -v '^[[:space:]]*#' | grep -cE '(Start|End) (Result|Diagnostic)')\""
   },
   {
    "type": "command",
