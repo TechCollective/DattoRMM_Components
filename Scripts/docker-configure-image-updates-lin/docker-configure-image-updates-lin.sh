@@ -1536,8 +1536,8 @@ verify_state() {
         ids+=("$id"); idsvc[$id]="${key#*/}"
     done <<<"$rows"
     if [ "${#ids[@]}" -gt 0 ]; then
-        out="$("$DOCKER" inspect -f '{{.Id}}{{"\t"}}{{.State.Status}}{{"\t"}}{{.State.ExitCode}}{{"\t"}}{{.State.Restarting}}{{"\t"}}{{.RestartCount}}{{"\t"}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{"\t"}}{{.Image}}' "${ids[@]}" 2>/dev/null)" \
-            || { VERIFY_WHY="Docker did not answer docker inspect"; return 1; }
+        out="$("$DOCKER" inspect -f '{{.Id}}{{"\t"}}{{.State.Status}}{{"\t"}}{{.State.ExitCode}}{{"\t"}}{{.State.Restarting}}{{"\t"}}{{.RestartCount}}{{"\t"}}{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}{{"\t"}}{{.Image}}' "${ids[@]}" 2>&1)" \
+            || { VERIFY_WHY="Docker did not answer docker inspect: $(last_line "$out")"; return 1; }
         while IFS=$'\t' read -r sid status exitc restarting count health img; do
             [ -n "$sid" ] && [ -n "${idsvc[$sid]+x}" ] || continue
             svc="${idsvc[$sid]}"
