@@ -883,7 +883,7 @@
       "label": "A rollback whose own docker compose up fails gives its reason, not an empty one: the update hook breaks the Compose file and fails",
       "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web\ncat > /etc/tc-docker/hooks/web/update <<'H'\n#!/bin/sh\nprintf 'services: [\\n' > compose.yaml\nexit 1\nH\nchmod 755 /etc/tc-docker/hooks/web/update\ntc-test-run",
       "outputContains": [
-        "project web: rollback failed - the update hook exited with 1; rolling back also failed (docker compose up failed: ",
+        "project web: rollback failed - the update hook exited with 1 (124 is its time limit); rolling back also failed (docker compose up failed: ",
         "exit 1"
       ],
       "outputNotContains": [
