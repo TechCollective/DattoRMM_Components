@@ -255,7 +255,7 @@
       "outputContains": [
         "755 root /usr/local/sbin/tc-docker-update",
         "700 root /etc/tc-docker/hooks",
-        "tc-docker-update version 1",
+        "tc-docker-update version 2",
         "timer: enabled active",
         "OnCalendar=hourly",
         "Requisite=docker.service",
@@ -383,7 +383,7 @@
     {
       "type": "command",
       "label": "The status file: a root-only 0700 directory, a 0600 file, the updater line (version, epoch, window yes or no, outcome)",
-      "run": "stat -c '%a %U %n' /var/lib/tc-docker /var/lib/tc-docker/update-status; grep -v '^#' /var/lib/tc-docker/update-status | awk -F'\\t' '$1 == \"updater\" && NF == 5 && $2 == 1 && $3 ~ /^[0-9]+$/ && $4 == \"yes\" && $5 == \"outside window\" { print \"updater line ok\" }'",
+      "run": "stat -c '%a %U %n' /var/lib/tc-docker /var/lib/tc-docker/update-status; grep -v '^#' /var/lib/tc-docker/update-status | awk -F'\\t' '$1 == \"updater\" && NF == 5 && $2 == 2 && $3 ~ /^[0-9]+$/ && $4 == \"yes\" && $5 == \"outside window\" { print \"updater line ok\" }'",
       "outputContains": [
         "700 root /var/lib/tc-docker",
         "600 root /var/lib/tc-docker/update-status",
@@ -784,6 +784,112 @@
         "Dry run: nothing is changed",
         "Docker image updates: done"
       ]
+    },
+    {
+      "type": "command",
+      "label": "Rate limit: a rate-limited run leaves nothing at /rate-limited (the breaker lives in the run's own scratch directory), and the next run looks things up again and updates",
+      "run": "rm -f /rate-limited\ntc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntouch /tmp/tc-test-registry-5055/ratelimit\ntc-test-run\n[ -e /rate-limited ] && echo \"breaker left at /rate-limited\" || echo \"nothing at /rate-limited\"\nrm -f /tmp/tc-test-registry-5055/ratelimit\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\n",
+      "outputContains": [
+        "project web: skipped - the registry could not be asked about: app (ratelimit)",
+        "nothing at /rate-limited",
+        "project web: updated",
+        "web: runs a new image"
+      ],
+      "outputNotContains": [
+        "breaker left"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Status file: several runs outside the window keep every project line, and the file ends in a newline",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\nmkdir -p /srv/tc-test/idle; cat > /srv/tc-test/idle/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n      tc.update: \"manual\"\nEOF\ntc-test-up web >/dev/null; tc-test-up idle >/dev/null\ntc-test-run >/dev/null\necho \"project lines after a run in the window: $(grep -c '^project' /var/lib/tc-docker/update-status)\"\ntc-test-win out; tc-test-run >/dev/null; tc-test-run >/dev/null; tc-test-run >/dev/null\necho \"project lines after 3 runs outside the window: $(grep -c '^project' /var/lib/tc-docker/update-status)\"\n[ \"$(tail -c 1 /var/lib/tc-docker/update-status | od -An -c | tr -d ' ')\" = '\\n' ] && echo \"ends in a newline\"\ngrep '^project' /var/lib/tc-docker/update-status | cut -f2 | sort | paste -sd,",
+      "outputContains": [
+        "project lines after a run in the window: 2",
+        "project lines after 3 runs outside the window: 2",
+        "ends in a newline",
+        "idle,web"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Policy covers the whole project: one service is behind, another cannot be checked (its manifest is gone from the registry), so nothing in the project is pulled or recreated and the reason names the service",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img gone 1.0 >/dev/null\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/mix; cat > /srv/tc-test/mix/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n  gone:\n    image: tc-registry.test:5055/gone:1.0\nEOF\ntc-test-up mix >/dev/null\ntc-test-img-id mix-app-1 > /tmp/tc-before-mix; docker inspect -f '{{.Id}}' mix-gone-1 > /tmp/tc-before-gone\nrm -f /tmp/tc-test-registry-5055/manifests/gone@*\ntc-test-img web 1.0 >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-mix)\" = \"$(tc-test-img-id mix-app-1)\" ] && echo \"mix-app: still the old image\"\n[ \"$(cat /tmp/tc-before-gone)\" = \"$(docker inspect -f '{{.Id}}' mix-gone-1)\" ] && echo \"mix-gone: not recreated\"\necho \"rollback tags: $(docker image ls --format '{{.Repository}}' | grep -c '^tc-rollback/')\"",
+      "outputContains": [
+        "project mix: skipped - the project moves together, and the registry could not be asked about: gone (notfound)",
+        "mix-app: still the old image",
+        "mix-gone: not recreated",
+        "rollback tags: 0",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Verification judges against the before snapshot: a service that already restarted 3 times and already reports unhealthy, left alone by the update, does not fail it",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img side 1.0 >/dev/null\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\n  side:\n    image: tc-registry.test:5055/side:1.0\n    restart: always\n    command: [\"/bin/sh\", \"-c\", \"for f in /a /b /c; do [ -f $$f ] || { : > $$f; exit 1; }; done; exec /bin/sleep 86400\"]\n    healthcheck:\n      test: [\"CMD\", \"/bin/sh\", \"-c\", \"exit 1\"]\n      interval: 1s\n      timeout: 1s\n      retries: 1\nEOF\ntc-test-up web >/dev/null; sleep 6\ndocker inspect -f 'side before: restarts {{.RestartCount}} health {{.State.Health.Status}}' web-side-1\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\ndocker inspect -f 'side after: restarts {{.RestartCount}} health {{.State.Health.Status}}' web-side-1",
+      "outputContains": [
+        "side before: restarts 3 health unhealthy",
+        "project web: updated",
+        "web: runs a new image",
+        "side after: restarts 3 health unhealthy",
+        "exit 0"
+      ],
+      "outputNotContains": [
+        "rollback failed",
+        "rolled back"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "Env file: a project started with --env-file carries the label com.docker.compose.project.environment_file on this engine, and the updater passes it, so a variable only that file sets still resolves",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:${WEBTAG}\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\necho WEBTAG=1.0 > /srv/tc-test/web/custom.env\n(cd /srv/tc-test/web && docker compose -p web --env-file /srv/tc-test/web/custom.env up -d 2>&1 | tail -n 1)\necho \"label: $(docker inspect -f '{{index .Config.Labels \"com.docker.compose.project.environment_file\"}}' web-app-1)\"\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" != \"$(tc-test-img-id web-app-1)\" ] && echo \"web: runs a new image\" || echo \"web: still the old image\"\n",
+      "outputContains": [
+        "label: /srv/tc-test/web/custom.env",
+        "project web: updated",
+        "web: runs a new image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A hook refused at run time is not 'no hook': the update hook becomes group-writable after planning (the pre-update hook does it), so the project is skipped with the reason and the standard pull and up do not run",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web\nprintf '#!/bin/sh\\nexit 0\\n' > /etc/tc-docker/hooks/web/update; chmod 755 /etc/tc-docker/hooks/web/update\nprintf '#!/bin/sh\\nchmod 775 /etc/tc-docker/hooks/web/update\\nexit 0\\n' > /etc/tc-docker/hooks/web/pre-update; chmod 755 /etc/tc-docker/hooks/web/pre-update\ntc-test-run\n[ \"$(cat /tmp/tc-before-web)\" = \"$(tc-test-img-id web-app-1)\" ] && echo \"web: still runs the old image\" || echo \"web: runs a different image\"\n",
+      "outputContains": [
+        "project web: skipped - the update hook is refused: /etc/tc-docker/hooks/web/update can be written by group or others",
+        "web: still runs the old image",
+        "exit 0"
+      ],
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "command",
+      "label": "A missing flock is an error that says so, not another run in progress",
+      "run": "mkdir -p /tmp/tc-noflock; for d in /usr/local/bin /usr/local/sbin /usr/bin /usr/sbin /bin /sbin; do for f in $d/*; do b=${f##*/}; [ \"$b\" = flock ] || ln -sf \"$f\" /tmp/tc-noflock/$b; done; done\nenv -i PATH=/tmp/tc-noflock HOME=/root /usr/local/sbin/tc-docker-update; echo \"exit $?\"; rm -rf /tmp/tc-noflock",
+      "outputContains": [
+        "ERROR: flock (util-linux) is not installed",
+        "exit 1"
+      ],
+      "outputNotContains": [
+        "Another run is in progress"
+      ],
+      "timeoutSeconds": 120
+    },
+    {
+      "type": "command",
+      "label": "A rollback whose own docker compose up fails gives its reason, not an empty one: the update hook breaks the Compose file and fails",
+      "run": "tc-test-clean >/dev/null; tc-test-win in\ntc-test-img web 1.0  >/dev/null\nmkdir -p /srv/tc-test/web; cat > /srv/tc-test/web/compose.yaml <<'EOF'\nservices:\n  app:\n    image: tc-registry.test:5055/web:1.0\n    labels:\n      tc.check.exec: \"test -f /ok\"\nEOF\ntc-test-up web >/dev/null\ntc-test-img-id web-app-1 > /tmp/tc-before-web\ntc-test-img web 1.0  >/dev/null\nmkdir -p /etc/tc-docker/hooks/web; chmod 755 /etc/tc-docker/hooks/web\ncat > /etc/tc-docker/hooks/web/update <<'H'\n#!/bin/sh\nprintf 'services: [\\n' > compose.yaml\nexit 1\nH\nchmod 755 /etc/tc-docker/hooks/web/update\ntc-test-run",
+      "outputContains": [
+        "project web: rollback failed - the update hook exited with 1 (124 is its time limit); rolling back also failed (docker compose up failed: ",
+        "exit 1"
+      ],
+      "outputNotContains": [
+        "failed ()"
+      ],
+      "timeoutSeconds": 300
     },
     {
       "type": "command",

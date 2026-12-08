@@ -64,7 +64,8 @@ described below, whatever the window says.
 1. Docker stopped: it says so, runs no docker command and exits 0. Docker is
    left stopped.
 2. Another run in progress (a lock, `/run/tc-docker-update.lock`): it says so
-   and exits 0 without touching anything.
+   and exits 0 without touching anything. A host without `flock` (util-linux)
+   cannot take the lock: that is an error that says so, exit 1.
 3. No valid window file: nothing is done, and the status says
    `no window configured`. Outside the window: nothing is done, quietly, and
    the status says `outside window`.
@@ -107,9 +108,13 @@ Labels on containers (Compose `labels:`):
 
 **The whole project moves together.** If any service is behind, the updater
 pulls and brings up the whole project, so services that share an image move
-together. That also means every service of the project must pass the policy
-above: one service on `latest` without `tc.update=auto` keeps the project
-where it is.
+together. That also means every service a pull would change must be behind and
+allowed by the policy above: a service on `latest` without `tc.update=auto`, a
+database on a moving tag, a service whose newer build is younger than the
+minimum age (pending) and a service the registry could not be asked about
+(unchecked) each keep the whole project where it is, and the reason names the
+service. Nothing in a project is pulled or recreated while one of its services
+is held back.
 
 ## Updating one project
 
@@ -120,12 +125,17 @@ where it is.
 3. A dump of every recognised database (below). A failed dump skips the project.
 4. Each service's current image id is tagged `tc-rollback/<project>-<service>:<epoch>`.
 5. `docker compose pull`, then `docker compose up -d`, for the whole project, in
-   its working directory with its recorded config files (or the `update` hook,
+   its working directory with its recorded config files and, when the
+   containers carry the label `com.docker.compose.project.environment_file`
+   (Compose sets it for `--env-file`), those env files (or the `update` hook,
    in their place).
 6. After `usrSettleSeconds`, verification: every container that was running is
    running again, none is restart-looping, none reports `unhealthy` (one still
    `starting` is retried), and **every service check that passed before passes
-   now**. A failure is tried twice more, `usrSettleSeconds` apart. A run-once
+   now**. "Worse" is judged against the snapshot taken before the update: a
+   container's restart count counts only when it has risen by 3 or more since
+   then, and a service that was already `unhealthy` is not failed for it. A
+   failure is tried twice more, `usrSettleSeconds` apart. A run-once
    helper that was not running before is judged only by its exit code.
 7. The `post-update` hook. A non-zero exit is a failed verification.
 8. On failure: each original image reference is pointed back at its recorded
@@ -174,7 +184,9 @@ Under `/etc/tc-docker/hooks/<project>/`:
 A hook runs only when it is a regular file (not a symlink), executable, and it
 and every directory above it is owned by root and not writable by group or
 others; otherwise it is **refused, the project is skipped, and the reason is
-recorded**. It runs in the project's working directory with a clean
+recorded**. The check is made again when the project is updated; a hook refused
+then skips the project too (a `post-update` hook refused then, after the
+project changed, counts as a failed verification and is rolled back). It runs in the project's working directory with a clean
 environment and a time limit of 10 minutes (exit 124 is the limit), with:
 
 - `TC_UPDATE_PROJECT`: the project name
@@ -235,7 +247,9 @@ to the journal (`journalctl -u tc-docker-update`).
 ## Manual runs and a first run on a host
 
 `usrRunNow` runs the updater from the component, ignoring the window and the
-margin:
+margin. Datto stops the component after 3600 seconds, so a manual run starts no
+new project once 2400 seconds have passed; the projects it did not start are
+named, as skipped, in its output and the status:
 
 - `Dry run` shows what it would update and why not, per project, and changes,
   writes and records nothing (apart from its registry cache). Run it first on
@@ -255,7 +269,7 @@ Automation → Components → New Component.
 | Category | **Scripts** |
 | Script type | Bash |
 | Target OS | Linux |
-| Level | 4, as the other Docker components |
+| Level | Not standardised yet; decide at save time (`component.json` carries 5, as the other Docker Scripts components; the Docker monitors use 4) |
 | Timeout | 3600 seconds (a `Yes` run updates projects one after the other) |
 | Attachments | None |
 
@@ -292,7 +306,7 @@ On the host, `systemctl status tc-docker-update.timer` is active, and each
 hourly run leaves one line per project in the journal (`journalctl -u
 tc-docker-update`):
 
-    tc-docker-update version 1
+    tc-docker-update version 2
     Inside the update window, 93 minutes left.
     project shop: updated - services changed: web
     project blog: current - up to date
@@ -340,6 +354,12 @@ its rollback failed, or the run itself failed.
   looks like an update failure.
 - A pull or `up` error is shown as the last line of what Compose said (200
   characters); run the commands by hand in the project to see the rest.
+- Compose is run again from the container labels: project name, working
+  directory, config files and env files (`--env-file`, when the label is set).
+  What the labels do not hold is not reproduced: `--profile` or
+  `COMPOSE_PROFILES`, and variables exported in the shell that first ran
+  `docker compose up`. A project that depends on those should be labelled
+  `tc.update=manual` or use an `update` hook.
 - `docker buildx` and `docker compose` (the plugins) must be installed; without
   them nothing is updated, and the reason is recorded.
 
