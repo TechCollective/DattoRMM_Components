@@ -112,9 +112,9 @@ try {
         if ($null -eq $suites) {
             $found = "$($c.Name) on by Windows default"
         } else {
-            $using = @($suites | Where-Object { $_ -match $c.Match })
-            if ($using.Count -eq 0) { continue }
-            $found = "$($using -join ' and ') enabled"
+            $matching = @($suites | Where-Object { $_ -match $c.Match })
+            if ($matching.Count -eq 0) { continue }
+            $found = "$($matching -join ' and ') enabled"
         }
         $notDisabled = @($c.SubKeys | Where-Object { "$(Get-EnabledValue "$schannel\Ciphers\$_")" -ne '0' })
         if ($notDisabled.Count -gt 0) {

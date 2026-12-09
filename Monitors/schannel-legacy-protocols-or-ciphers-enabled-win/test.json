@@ -6,6 +6,14 @@
   "steps": [
     {
       "type": "command",
+      "label": "TEMPORARY debug",
+      "script": "tests/debug.ps1",
+      "outputContains": [
+        "debug done"
+      ]
+    },
+    {
+      "type": "command",
       "label": "The three protocols are set off and no RC4 or 3DES suite is enabled",
       "script": "tests/set-baseline.ps1",
       "outputContains": [
