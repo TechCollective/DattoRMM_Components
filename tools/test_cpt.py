@@ -143,6 +143,32 @@ class NewCommandTest(unittest.TestCase):
         self.assertEqual(readme.read_text(), "ours\n")
 
 
+class IndexAuditTest(unittest.TestCase):
+    def test_audit_fails_a_component_folder_missing_from_its_category_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for slug in ("listed-lin", "unlisted-lin"):
+                (root / "Monitors" / slug).mkdir(parents=True)
+            index = root / "Monitors" / "README.md"
+            index.write_text("| Component | Folder | Status |\n|---|---|---|\n| `Listed [Lin]` | [`listed-lin`](listed-lin) | x |\n")
+            result = run(sys.executable, str(CPT), "audit", "--root", str(root))
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn("Monitors/unlisted-lin has no row in Monitors/README.md", result.stdout)
+            self.assertNotIn("Monitors/listed-lin", result.stdout)
+
+            index.write_text(index.read_text() + "| `Unlisted [Lin]` | [`unlisted-lin`](unlisted-lin) | x |\n")
+            result = run(sys.executable, str(CPT), "audit", "--root", str(root))
+            self.assertEqual(result.returncode, 0, result.stdout)
+
+    def test_audit_passes_a_category_whose_readme_has_no_index(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "Scripts" / "anything-lin").mkdir(parents=True)
+            (root / "Scripts" / "README.md").write_text("# Scripts\n")
+            result = run(sys.executable, str(CPT), "audit", "--root", str(root))
+            self.assertEqual(result.returncode, 0, result.stdout)
+
+
 class ReferenceExportTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

@@ -133,7 +133,9 @@ A monitor's stub prints its result block, refuses a bad `usrThreshold`, and
 its `test.json` holds a healthy run, a bad-input run and a second run.
 
 The command refuses a name without OS tags, with a version number, or one
-whose folder already exists. Replace every `TODO`, then add the folder:
+whose folder already exists. Replace every `TODO`. A monitor also gets a row
+in [`Monitors/README.md`](Monitors/README.md); the audit fails without one.
+Then add the folder:
 
     git add Monitors/disk-space-free-space-below-threshold-lin
 

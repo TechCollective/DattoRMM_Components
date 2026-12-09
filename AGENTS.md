@@ -1,8 +1,13 @@
 # Agents
 
-This repo is public. Before changing a file, read README.md and
-CONTRIBUTING.md: every change goes branch → PR → merge, and a component is
-then pasted into Datto.
+This repo is public. Before changing a file, read CONTRIBUTING.md: every
+change goes branch → PR → merge, and a component is then pasted into Datto.
+
+Implementing an issue: branch, commit, push, open the PR and wait for its CI.
+A person merges.
+
+New component: start with `python3 tools/cpt.py new "<name>" <category>`.
+`tools/test-harness/README.md` has the `test.json` format.
 
 ## Checks
 
