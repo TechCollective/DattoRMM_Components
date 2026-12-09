@@ -132,7 +132,8 @@ Never a customer first.
 3. Wider, only after the first two.
 
 The Tier 1 test writes the runner's real Remote Desktop registry values, local
-and Group Policy, and covers every row of the exit table except the last.
+and Group Policy, and covers every row of the exit table. Of the last row it
+covers only `fDenyTSConnections` set nowhere.
 
 ## Known limits
 
