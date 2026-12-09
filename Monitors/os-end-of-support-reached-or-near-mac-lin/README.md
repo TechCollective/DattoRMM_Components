@@ -45,7 +45,7 @@ One OS per device, so at most one finding.
 | `OS_SUPPORT_UNKNOWN` | The OS or version is not in the table. |
 
 The alert names the OS version and the date, for example
-`OS_SUPPORT_ENDING (Ubuntu 22.04 support ends 2027-06-30, in 60 days, warning window 90 days)`.
+`OS_SUPPORT_ENDING (Ubuntu 22.04 support ends 2027-05-31, in 60 days, warning window 90 days)`.
 With extended maintenance counting, it says `extended maintenance ends` instead.
 
 ## Updating the table
@@ -60,15 +60,52 @@ The dates are tables at the top of the script (`MAC_TABLE`, `UBUNTU_TABLE`,
      second (LTS only) the Ubuntu Pro extended maintenance end.
    - Debian: the Debian LTS page. The date is the end of LTS, not of the
      security team's own window.
-   - macOS: the day the release three majors later shipped. A line ending in
-     `est` is a date nobody has confirmed against Apple; correct it when the
-     release ships. Apple does not publish an end-of-support date.
+   - macOS: the day the release three majors later shipped (see *Where the
+     dates come from*). A line ending in `est` is an estimate; correct it when
+     the release ships. Apple does not publish an end-of-support date.
 3. Add the test case for the new row if it changes behaviour, and run
    `tools/check.sh`.
 4. Merge, then paste the script into the Component Library.
 
 A release a device runs that is not in the table alerts as unknown, so a
 forgotten update shows up as alerts on the newest machines, not as silence.
+
+## Where the dates come from
+
+Checked against the vendors' own pages on **2026-12-09**.
+
+**Confirmed:**
+
+- **Ubuntu**, every row: standard support and Ubuntu Pro (ESM) end, from
+  [the release cycle](https://ubuntu.com/about/release-cycle), which gives
+  only a month, so the table uses that month's last day. 24.04's standard end
+  is also stated as 31 May 2029 in its
+  [release notes](https://documentation.ubuntu.com/release-notes/24.04/).
+  25.04 ended 15 January 2026
+  ([announcement](https://lists.ubuntu.com/archives/ubuntu-announce/2026-January/)),
+  and 25.10 on 9 July 2026
+  ([announcement](https://discourse.ubuntu.com/t/ubuntu-25-10-questing-quokka-reached-end-of-life-on-9-july-2026/85017)).
+  Canonical's [list of releases](https://ubuntu.com/project/docs/release-team/list-of-releases/)
+  gives June for the end of standard support of 22.04 and 24.04 where the
+  release cycle page and 24.04's release notes say May; the table follows the
+  latter.
+- **Debian**, every row: the end of LTS, from
+  [the LTS wiki](https://wiki.debian.org/LTS) and
+  [debian.org/releases](https://www.debian.org/releases/).
+- **macOS 12, 13 and 14**: the rule below applied to release dates on
+  [Apple's security releases page](https://support.apple.com/en-us/100100):
+  macOS 15 on 2024-09-16, 26 on 2025-09-15, 27 on 2026-09-14.
+
+**Estimates (marked `est`):** macOS 10 and 11, whose successors' release dates
+that page does not list, and macOS 15 and 26, whose end falls when macOS 28 and
+29 ship, which has not happened. The estimate is the mid-September date of each
+year's release.
+
+**The macOS rule:** Apple publishes no end date, so a major is treated as
+supported until the release three majors later ships (the current release and
+the two before it). Apple has patched older releases after that date, for
+example Big Sur and Catalina in February 2026, so a macOS alert means "outside
+the rule", not "Apple has stopped".
 
 ## Installing it in Datto
 
@@ -102,8 +139,8 @@ No customer-specific value is hardcoded.
 
 | Host state | Result |
 |---|---|
-| Supported beyond the window | Exit `0`, `STATUS=0 findings: Ubuntu 24.04 support until 2029-06-30 (934 days)` |
-| Ubuntu LTS with Pro and `esm-infra` enabled, outside the window of the extended end | Exit `0`, `STATUS=0 findings: Ubuntu 22.04 extended maintenance until 2032-04-30 (<n> days)` |
+| Supported beyond the window | Exit `0`, `STATUS=0 findings: Ubuntu 24.04 support until 2029-05-31 (904 days)` |
+| Ubuntu LTS with Pro and `esm-infra` enabled, outside the window of the extended end | Exit `0`, `STATUS=0 findings: Ubuntu 22.04 extended maintenance until 2032-05-31 (<n> days)` |
 | Inside the window | Exit `1`, `STATUS=1 finding: OS_SUPPORT_ENDING (<OS> support ends <date>, in <n> days, warning window <w> days)` |
 | Past the date | Exit `1`, `STATUS=1 finding: OS_SUPPORT_ENDED (<OS> support ended <date>)` |
 | OS or version not in the table | Exit `1`, `STATUS=1 finding: OS_SUPPORT_UNKNOWN (<OS> is not in the support table)` |
@@ -148,8 +185,8 @@ it covers every row above except an unreadable `/etc/os-release` or `sw_vers`.
 ## Known limits
 
 - **The table is the monitor.** It is only as current as its last pull
-  request. The macOS dates for 14, 15 and 26, and the Ubuntu 26.04 dates, are
-  estimates from the release cadence and need checking against the vendor.
+  request. The macOS rows marked `est` are estimates; see *Where the dates
+  come from*.
 - **Ubuntu Pro is read with `pro status --format json`** (or `ua` on older
   hosts), needing `python3`, both present wherever Pro is. It counts only
   `esm-infra` enabled. `esm-apps` (Universe packages) is not considered, and an

@@ -18,7 +18,7 @@
       "label": "Ubuntu 24.04 in standard support: exit 0, the date and days left",
       "expectExitCode": 0,
       "outputContains": [
-        "STATUS=0 findings: Ubuntu 24.04 support until 2029-06-30 (934 days)"
+        "STATUS=0 findings: Ubuntu 24.04 support until 2029-05-31 (904 days)"
       ],
       "variables": {
         "tcTestToday": "2026-12-09",
@@ -54,7 +54,7 @@
       "label": "macOS 14 inside the 90-day window: OS_SUPPORT_ENDING, exit 1",
       "expectExitCode": 1,
       "outputContains": [
-        "STATUS=1 finding: OS_SUPPORT_ENDING (macOS 14.7.1 support ends 2026-09-15, in 76 days, warning window 90 days)",
+        "STATUS=1 finding: OS_SUPPORT_ENDING (macOS 14.7.1 support ends 2026-09-14, in 75 days, warning window 90 days)",
         "<-Start Diagnostic->",
         "OS_SUPPORT_ENDING: macOS 14.7.1"
       ],
@@ -118,7 +118,7 @@
       "label": "Ubuntu 20.04 with Pro attached and esm-infra enabled: exit 0, the extended date",
       "expectExitCode": 0,
       "outputContains": [
-        "STATUS=0 findings: Ubuntu 20.04 extended maintenance until 2030-04-30"
+        "STATUS=0 findings: Ubuntu 20.04 extended maintenance until 2030-05-31"
       ],
       "variables": {
         "tcTestToday": "2026-12-09",
@@ -150,10 +150,10 @@
       "label": "Ubuntu 22.04 near the end of standard support, no Pro: OS_SUPPORT_ENDING, exit 1",
       "expectExitCode": 1,
       "outputContains": [
-        "STATUS=1 finding: OS_SUPPORT_ENDING (Ubuntu 22.04 support ends 2027-06-30, in 60 days, warning window 90 days)"
+        "STATUS=1 finding: OS_SUPPORT_ENDING (Ubuntu 22.04 support ends 2027-05-31, in 60 days, warning window 90 days)"
       ],
       "variables": {
-        "tcTestToday": "2027-05-01",
+        "tcTestToday": "2027-04-01",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04"
       }
     },
@@ -162,10 +162,10 @@
       "label": "Ubuntu 22.04 near the end of standard support with esm-infra enabled: exit 0",
       "expectExitCode": 0,
       "outputContains": [
-        "STATUS=0 findings: Ubuntu 22.04 extended maintenance until 2032-04-30"
+        "STATUS=0 findings: Ubuntu 22.04 extended maintenance until 2032-05-31"
       ],
       "variables": {
-        "tcTestToday": "2027-05-01",
+        "tcTestToday": "2027-04-01",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
         "tcTestPro": "enabled"
       },
@@ -178,10 +178,10 @@
       "label": "Ubuntu 22.04 inside the window of its extended maintenance end: OS_SUPPORT_ENDING names it",
       "expectExitCode": 1,
       "outputContains": [
-        "OS_SUPPORT_ENDING (Ubuntu 22.04 extended maintenance ends 2032-04-30, in 60 days"
+        "OS_SUPPORT_ENDING (Ubuntu 22.04 extended maintenance ends 2032-05-31, in 60 days"
       ],
       "variables": {
-        "tcTestToday": "2032-03-01",
+        "tcTestToday": "2032-04-01",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
         "tcTestPro": "enabled"
       },
@@ -194,10 +194,10 @@
       "label": "Ubuntu 22.04 past its extended maintenance end: OS_SUPPORT_ENDED",
       "expectExitCode": 1,
       "outputContains": [
-        "OS_SUPPORT_ENDED (Ubuntu 22.04 extended maintenance ended 2032-04-30)"
+        "OS_SUPPORT_ENDED (Ubuntu 22.04 extended maintenance ended 2032-05-31)"
       ],
       "variables": {
-        "tcTestToday": "2032-05-02",
+        "tcTestToday": "2032-06-02",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
         "tcTestPro": "enabled"
       },
@@ -210,7 +210,7 @@
       "label": "Ubuntu 25.04 (no extended maintenance) past its end, Pro enabled: still OS_SUPPORT_ENDED",
       "expectExitCode": 1,
       "outputContains": [
-        "OS_SUPPORT_ENDED (Ubuntu 25.04 support ended 2026-01-31)"
+        "OS_SUPPORT_ENDED (Ubuntu 25.04 support ended 2026-01-15)"
       ],
       "variables": {
         "tcTestToday": "2026-12-09",
@@ -229,7 +229,7 @@
         "STATUS=Check could not run: Ubuntu 22.04 is near the end of standard support and Ubuntu Pro status could not be read"
       ],
       "variables": {
-        "tcTestToday": "2027-05-01",
+        "tcTestToday": "2027-04-01",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
         "tcTestPro": "error"
       },
@@ -245,7 +245,7 @@
         "STATUS=Check could not run: Ubuntu 22.04 is near the end of standard support and Ubuntu Pro status could not be read"
       ],
       "variables": {
-        "tcTestToday": "2027-05-01",
+        "tcTestToday": "2027-04-01",
         "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
         "tcTestPro": "garbage"
       },

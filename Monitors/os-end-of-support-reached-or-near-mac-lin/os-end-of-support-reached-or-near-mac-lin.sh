@@ -28,24 +28,27 @@ PATH="${PATH:-}:/usr/local/sbin:/usr/sbin:/sbin:/usr/local/bin:/usr/bin:/bin"
 
 # ---------------------------------------------------------------- the tables
 # Each line: version, last supported day (YYYY-MM-DD)[, extended maintenance end].
-# A macOS major is supported until the release three majors later ships (current
-# and the two before it); the dates marked "est" are not confirmed against Apple.
-MAC_TABLE='10 2022-09-12
-11 2023-09-26
+# Checked against the vendors' pages on 2026-12-09; see the README for sources.
+# Where a vendor gives only a month, the last day of that month.
+# macOS: Apple publishes no end date. A major is supported until the release
+# three majors later ships (the current release and the two before it). A line
+# ending in "est" is an estimate: nothing from Apple gives its date.
+MAC_TABLE='10 2022-09-12 est
+11 2023-09-26 est
 12 2024-09-16
 13 2025-09-15
-14 2026-09-15 est
+14 2026-09-14
 15 2027-09-15 est
 26 2028-09-15 est'
 # Ubuntu: standard support end, then the Ubuntu Pro extended-maintenance end (LTS only).
-UBUNTU_TABLE='16.04 2021-04-30 2026-04-30
-18.04 2023-05-31 2028-04-30
-20.04 2025-05-31 2030-04-30
-22.04 2027-06-30 2032-04-30
-24.04 2029-06-30 2034-04-30
-25.04 2026-01-31
-25.10 2026-07-31
-26.04 2031-06-30 2036-04-30'
+UBUNTU_TABLE='16.04 2021-04-30 2026-05-31
+18.04 2023-05-31 2028-05-31
+20.04 2025-05-31 2030-05-31
+22.04 2027-05-31 2032-05-31
+24.04 2029-05-31 2034-05-31
+25.04 2026-01-15
+25.10 2026-07-09
+26.04 2031-05-31 2036-05-31'
 # Debian: end of long-term support.
 DEBIAN_TABLE='9 2022-06-30
 10 2024-06-30
