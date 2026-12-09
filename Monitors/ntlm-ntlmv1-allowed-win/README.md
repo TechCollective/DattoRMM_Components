@@ -87,7 +87,7 @@ Automation → Components → New Component.
 | Field | Value |
 |---|---|
 | Name | `NTLM - NTLMv1 Allowed [Win]` |
-| Description | Alerts when the device can still send or accept LM or NTLMv1 (LAN Manager authentication level below 5). Read-only; a failed check also alerts. |
+| Description | Alerts when the device can still send or accept LM or NTLMv1 (LAN Manager level below 5). Read-only; a failed check also alerts. |
 | Category | **Monitors**. Permanent: it cannot be changed after the first save |
 | Script type | PowerShell |
 | Target OS | Windows |
@@ -168,8 +168,11 @@ to hit honestly.
   events, so it cannot say whether anything still uses NTLMv1. Check that
   (event 4624, *Package Name (NTLM only)*) before raising a device to level 5.
 - **Windows 11 24H2 and Windows Server 2025 removed NTLMv1**, and the monitor
-  still reports the setting there. Whether those versions should be healthy
-  whatever the level is an open question below.
+  still reports the setting there. Microsoft has not documented a new default
+  for the value, and says a Server 2025 domain controller still accepts
+  NTLMv1 when it validates credentials for another server, as level 4 does.
+  So a finding there is still worth raising, but on a 24H2 workstation it may
+  describe something the device can no longer do. See the open question below.
 - **On a domain controller the level decides what the whole domain accepts.**
   The finding is the same; the fix has a far larger blast radius.
 - It does not check the related settings (`NoLMHash`, `NtlmMinClientSec`,
@@ -181,9 +184,9 @@ to hit honestly.
 
 ## Open questions
 
-- **Should Windows 11 24H2 / Server 2025 and later be healthy at any level?**
-  Microsoft removed NTLMv1 there; confirm what a device at level 3 actually
-  accepts before changing the monitor.
+- **Should a Windows 11 24H2 or later workstation be healthy at any level?**
+  Microsoft removed NTLMv1 there. Confirm on an internal device what one at
+  level 3 still sends and accepts before changing the monitor.
 - Whether Datto's parser accepts `STATUS=` is open on every monitor here; see
   [`../README.md`](../README.md).
 - Component `Level` (access tier) is not standardised. Ask before saving.

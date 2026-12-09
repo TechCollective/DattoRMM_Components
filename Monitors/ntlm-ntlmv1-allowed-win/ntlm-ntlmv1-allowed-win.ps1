@@ -70,8 +70,8 @@ try {
     $suffix = if ($kept.Count -gt 0) { " (accepted: $($kept -join ', '))" } else { '' }
 
     if ($reported.Count -eq 0) {
-        $healthy = if ($findings.Count -eq 0) { ": $found" } else { '' }
-        Write-Result "0 findings$healthy$suffix" 0
+        $healthyValue = if ($findings.Count -eq 0) { ": $found" } else { '' }
+        Write-Result "0 findings$healthyValue$suffix" 0
     }
     $noun = if ($reported.Count -eq 1) { 'finding' } else { 'findings' }
     $list = @($reported | ForEach-Object { "$($_.Id) ($($_.Value))" }) -join ', '

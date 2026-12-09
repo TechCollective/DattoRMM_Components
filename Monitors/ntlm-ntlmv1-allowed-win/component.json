@@ -2,7 +2,7 @@
   "general": {
     "name": "NTLM - NTLMv1 Allowed [Win]",
     "category": "monitors",
-    "description": "Alerts when the device can still send or accept LM or NTLMv1 (LAN Manager authentication level below 5). Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/ntlm-ntlmv1-allowed-win",
+    "description": "Alerts when the device can still send or accept LM or NTLMv1 (LAN Manager level below 5). Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/ntlm-ntlmv1-allowed-win",
     "uid": "",
     "hash": "",
     "version": "1",
