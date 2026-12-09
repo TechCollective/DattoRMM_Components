@@ -125,7 +125,10 @@ Never a customer first.
 The Tier 1 test changes the runner's SMB configuration with
 `Set-SmbServerConfiguration` and `Set-SmbClientConfiguration`, and plants an
 `mrxsmb10` key for the SMBv1 client. It covers every row of the exit table
-except the last.
+except the last. `SMB1_SERVER_ENABLED` is never reported there: the runner
+does not have the SMBv1 feature, so SMBv1 cannot be switched on for the server
+(`Set-SmbServerConfiguration -EnableSMB1Protocol $true` fails with *The
+specified service does not exist*). Those steps are marked Tier 2.
 
 ## Known limits
 
@@ -154,9 +157,10 @@ except the last.
 - **Is `mrxsmb10` `Start` the right SMBv1 client check on every Windows
   version?** Confirm on an internal device with the SMBv1 client feature on,
   off, and removed.
-- **What does `Get-SmbServerConfiguration` return for `EnableSMB1Protocol`
-  when the SMBv1 feature is not installed?** Microsoft's page does not say.
-  The monitor reports a finding only on `True`.
+- **`SMB1_SERVER_ENABLED` has never been seen reported.** On the CI runner,
+  which does not have the SMBv1 feature, `EnableSMB1Protocol` is `False` and
+  cannot be set to `True`. Confirm the finding on an internal device with
+  SMBv1 enabled on the server.
 - Whether Datto's parser accepts `STATUS=` is open on every monitor here; see
   [`../README.md`](../README.md).
 - Component `Level` (access tier) is not standardised. Ask before saving.
