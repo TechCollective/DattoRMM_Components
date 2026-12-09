@@ -35,6 +35,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 | `Docker Images monitor [Lin]` | [`docker-images-monitor-lin`](docker-images-monitor-lin) | Not validated — see its README |
 | `Docker - Newer Image Versions Available [Lin]` | [`docker-newer-image-versions-available-lin`](docker-newer-image-versions-available-lin) | Not validated — written, not yet run for real |
 | `Docker - Services Not Responding [Lin]` | [`docker-services-not-responding-lin`](docker-services-not-responding-lin) | Not validated — written, not yet run for real |
+| `FileVault - Disk Not Encrypted Or No Recovery Key [Mac]` | [`filevault-disk-not-encrypted-or-no-recovery-key-mac`](filevault-disk-not-encrypted-or-no-recovery-key-mac) | Not validated — written, not yet run for real |
 | `NTLM - NTLMv1 Allowed [Win]` | [`ntlm-ntlmv1-allowed-win`](ntlm-ntlmv1-allowed-win) | Not validated — written, not yet run for real |
 | `RDP - Enabled Without NLA Or TLS [Win]` | [`rdp-enabled-without-nla-or-tls-win`](rdp-enabled-without-nla-or-tls-win) | Not validated — written, not yet run for real |
 | `SChannel - Legacy Protocols Or Ciphers Enabled [Win]` | [`schannel-legacy-protocols-or-ciphers-enabled-win`](schannel-legacy-protocols-or-ciphers-enabled-win) | Not validated — written, not yet run for real |
