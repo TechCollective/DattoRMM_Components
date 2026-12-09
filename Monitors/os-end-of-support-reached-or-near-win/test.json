@@ -1,0 +1,115 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Runs the monitor as SYSTEM on the runner's real Windows Server: supported with the defaults, twice, then inside the warning window when it is set to 3650 days. The warning window and accepted findings are validated. A scripted step then runs the same body against made-up devices with the date fixed: past end of support, within the window, ESU years (highest licensed year wins, inactive licences ignored, an unreadable or untabled year is unknown), Enterprise, LTSC and Server dates, and a build missing from the table alerting as unknown.",
+  "variables": {},
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "The runner's Windows Server is in the table and supported",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Windows Server 20"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Windows Server 20"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A 3650 day warning window puts it inside the window",
+      "expectExitCode": 1,
+      "variables": {
+        "usrWarningDays": "3650"
+      },
+      "outputContains": [
+        "STATUS=1 finding: OS_END_OF_SUPPORT_NEAR (Windows Server 20",
+        "<-Start Diagnostic->",
+        "OS_END_OF_SUPPORT_NEAR: Windows Server 20"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "That finding accepted: healthy, and the result names it",
+      "expectExitCode": 0,
+      "variables": {
+        "usrWarningDays": "3650",
+        "usrAcceptedFindings": " os_end_of_support_near "
+      },
+      "outputContains": [
+        "STATUS=0 findings (accepted: OS_END_OF_SUPPORT_NEAR)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A warning window that is not a number is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrWarningDays": "abc"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrWarningDays must be a whole number of days from 0 to 3650, not 'abc'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A warning window over 3650 days is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrWarningDays": "3651"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrWarningDays must be a whole number of days from 0 to 3650, not '3651'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown finding ID is refused, listing the real ones",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "OS"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'OS'; the findings are: OS_END_OF_SUPPORT_REACHED, OS_END_OF_SUPPORT_NEAR, OS_SUPPORT_DATE_UNKNOWN"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Made-up devices, date fixed at 2026-12-09",
+      "script": "tests/scenarios.ps1",
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "STATUS=1 finding: OS_END_OF_SUPPORT_REACHED (Windows 11 24H2 (build 26100) ended 2026-10-13, baseline supported)",
+        "win11-24h2-pro-ended: exit=1",
+        "STATUS=0 findings: Windows 11 24H2 (build 26100) is supported until 2027-10-12",
+        "win11-24h2-enterprise-ok: exit=0",
+        "STATUS=1 finding: OS_END_OF_SUPPORT_NEAR (Windows 11 24H2 (build 26100) ends 2027-10-12 in 307 days, baseline more than 400 days)",
+        "win11-24h2-enterprise-near: exit=1",
+        "STATUS=0 findings: Windows 11 Enterprise 2024 LTSC (build 26100) is supported until 2029-10-09",
+        "STATUS=1 finding: OS_END_OF_SUPPORT_REACHED (Windows 10 22H2 (build 19045) ended 2025-10-14, baseline supported)",
+        "STATUS=0 findings (accepted: OS_END_OF_SUPPORT_REACHED)",
+        "win10-22h2-no-esu-accepted: exit=0",
+        "STATUS=1 finding: OS_END_OF_SUPPORT_REACHED (Windows 10 22H2 (build 19045) with ESU year 1 ended 2026-10-13, baseline supported)",
+        "win10-esu-year2-inactive: exit=1",
+        "STATUS=0 findings: Windows 10 22H2 (build 19045) with ESU year 2 is supported until 2027-10-12",
+        "win10-esu-year1-and-2-ok: exit=0",
+        "STATUS=1 finding: OS_END_OF_SUPPORT_NEAR (Windows 10 22H2 (build 19045) with ESU year 2 ends 2027-10-12 in 307 days, baseline more than 400 days)",
+        "STATUS=1 finding: OS_SUPPORT_DATE_UNKNOWN (ESU year 4 is not in the support table for Windows 10 22H2 (build 19045), baseline listed)",
+        "STATUS=Check could not run: an activated ESU licence was found but its year cannot be read from 'Windows(R) Operating System, ESU add-on'",
+        "win10-esu-year-unreadable: exit=1",
+        "STATUS=1 finding: OS_SUPPORT_DATE_UNKNOWN (ESU year 1 is not in the support table for Windows 11 24H2 (build 26100), baseline listed)",
+        "STATUS=0 findings: Windows Server 2019 (build 17763) is supported until 2029-01-09",
+        "STATUS=1 finding: OS_SUPPORT_DATE_UNKNOWN (Standard build 12345, edition Professional is not in the support table, baseline listed)",
+        "unknown-build: exit=1",
+        "STATUS=0 findings (accepted: OS_SUPPORT_DATE_UNKNOWN)",
+        "unknown-build-accepted: exit=0"
+      ]
+    }
+  ]
+}
