@@ -2,16 +2,8 @@
   "platforms": [
     "windows"
   ],
-  "description": "Runs the monitor as SYSTEM against the runner's real SChannel settings. With the three protocols set off and no RC4 or 3DES suite enabled it is healthy, twice. With no setting, SSL 3.0 is judged off and TLS 1.0 on, the Windows defaults for the runner's build. TLS 1.1 on for the server only is a finding naming both sides. An enabled 3DES suite is a finding until its SCHANNEL\\Ciphers key has Enabled 0; an enabled RC4 suite is a finding while any of the four RC4 keys is not 0. Accepting findings (any case, spaces) hides them and says what was accepted. An unknown finding ID is refused. The baseline is set again at the end.",
+  "description": "Runs the monitor as SYSTEM against the runner's real SChannel settings. With the three protocols set off and no RC4 or 3DES suite enabled it is healthy, twice. With no setting, SSL 3.0 is judged off and TLS 1.0 on, the Windows defaults for the runner's build. TLS 1.1 on for the server only is a finding naming both sides. Cipher suites are enabled by adding them to the policy cipher suite list. An enabled 3DES suite is a finding until its SCHANNEL\\Ciphers key has Enabled 0; an enabled RC4 suite is a finding while any of the four RC4 keys is not 0. Accepting findings (any case, spaces) hides them and says what was accepted. An unknown finding ID is refused. The baseline is set again at the end.",
   "steps": [
-    {
-      "type": "command",
-      "label": "TEMPORARY debug",
-      "script": "tests/debug.ps1",
-      "outputContains": [
-        "debug done"
-      ]
-    },
     {
       "type": "command",
       "label": "The three protocols are set off and no RC4 or 3DES suite is enabled",
@@ -110,8 +102,8 @@
     },
     {
       "type": "command",
-      "label": "A 3DES cipher suite is enabled",
-      "run": "Enable-TlsCipherSuite -Name TLS_RSA_WITH_3DES_EDE_CBC_SHA; '3des suite enabled'",
+      "label": "A 3DES cipher suite is added to the policy list",
+      "run": "Set-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Cryptography\\Configuration\\SSL\\00010002' -Name Functions -Value ((@(Get-TlsCipherSuite | ForEach-Object { $_.Name }) + 'TLS_RSA_WITH_3DES_EDE_CBC_SHA') -join ','); '3des suite enabled'",
       "outputContains": [
         "3des suite enabled"
       ]
@@ -144,8 +136,8 @@
     },
     {
       "type": "command",
-      "label": "An RC4 cipher suite is enabled, and three of the four RC4 cipher keys are set to Enabled 0",
-      "run": "Enable-TlsCipherSuite -Name TLS_RSA_WITH_RC4_128_SHA; $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 64/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 56/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 40/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); 'rc4 suite enabled'",
+      "label": "An RC4 cipher suite is added to the policy list, and three of the four RC4 cipher keys are set to Enabled 0",
+      "run": "Set-ItemProperty 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Cryptography\\Configuration\\SSL\\00010002' -Name Functions -Value ((@(Get-TlsCipherSuite | ForEach-Object { $_.Name }) + 'TLS_RSA_WITH_RC4_128_SHA') -join ','); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 64/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 56/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 40/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); 'rc4 suite enabled'",
       "outputContains": [
         "rc4 suite enabled"
       ]

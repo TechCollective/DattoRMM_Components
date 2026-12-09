@@ -164,7 +164,7 @@ Never a customer first.
 3. Wider, only after the first two.
 
 The Tier 1 test sets and removes the registry values on the runner and enables
-cipher suites with `Enable-TlsCipherSuite`. It covers every row of the exit
+cipher suites by adding them to the policy cipher suite list. It covers every row of the exit
 table except the last, and the defaults only for the runner's own build.
 
 ## Known limits
@@ -183,8 +183,10 @@ table except the last, and the defaults only for the runner's own build.
   needs a change here.
 - **Before Windows 10 / Server 2016 the cipher check assumes RC4 and 3DES are
   on** unless the cipher keys disable them. Not run there.
-- **Whether `Get-TlsCipherSuite` shows a cipher suite order set by Group
-  Policy has not been confirmed.**
+- **Where Group Policy sets the cipher suite order, that list is the one
+  judged.** Seen on the CI runner (Windows Server 2025): `Get-TlsCipherSuite`
+  returns the policy list, and `Enable-TlsCipherSuite` changes only the local
+  list under it, with no error and no effect.
 - It does not check SSL 2.0, DTLS, key exchange sizes, hashes or the cipher
   suite order.
 - Stopped mid-run, it prints no result block, as with every PowerShell monitor
