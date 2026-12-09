@@ -15,8 +15,9 @@ which uses the same finding IDs.
 > **Status: Not Validated.** Written 2026-12-09 and run only in CI, on a
 > GitHub-hosted Windows Server runner. It has not run on a real device or
 > through a Datto agent. *Validated* is a second person's call, after it has
-> run somewhere real. **The ESU licence reading and the dates in the table are
-> unconfirmed**: see *Open questions*.
+> run somewhere real. **The ESU licence reading is unconfirmed**: see *Open
+> questions*. The table's dates were checked against Microsoft on 2026-12-09:
+> see *Where the dates come from*.
 
 ## What it does
 
@@ -193,9 +194,48 @@ the licence reading itself is untested.
   before this goes wide.** That is the issue's first acceptance criterion.
 - **Windows Server ESU.** No source was found that says how a Server ESU
   licence shows on the device, so the same reading is assumed.
-- **Every date in the table was written from memory on 2026-12-09, not
-  re-read from the live Microsoft pages.** Check each row against its
-  lifecycle page before relying on it.
+- **Table coverage.** Windows 11 26H1 and 26H2 are not in the table, so they
+  alert as unknown until added. Microsoft's lifecycle page and release health
+  page disagree by a day on the Home/Pro end of 26H2, so check which is right
+  when adding it. ESU years for Windows Server 2016, Windows 10 LTSB 2016 and
+  Windows 10 LTSC 2021 are not in the table either: a licensed ESU year on
+  those alerts as unknown.
+
+## Where the dates come from
+
+Every date in the table was checked on 2026-12-09 against Microsoft's own
+pages. The lifecycle pages give each end as a Pacific Time instant such as
+`10/15/2025 6:59:59 AM`, which is the end of the previous day in Redmond
+(`2025-10-14`); the table holds that day.
+
+- Windows 11 Home/Pro and Enterprise/Education, Windows 10 Home/Pro and
+  Enterprise/Education:
+  [Windows 11 Home and Pro](https://learn.microsoft.com/en-us/lifecycle/products/windows-11-home-and-pro),
+  [Windows 11 Enterprise and Education](https://learn.microsoft.com/en-us/lifecycle/products/windows-11-enterprise-and-education),
+  [Windows 10 Home and Pro](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-home-and-pro),
+  [Windows 10 Enterprise and Education](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-and-education),
+  and [Windows 11 release information](https://learn.microsoft.com/en-us/windows/release-health/windows11-release-information)
+  for 24H2, 25H2 and LTSC 2024.
+- LTSB and LTSC:
+  [2015 LTSB](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-2015-ltsb),
+  [2016 LTSB](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-2016-ltsb),
+  [LTSC 2019](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2019),
+  [LTSC 2021](https://learn.microsoft.com/en-us/lifecycle/products/windows-10-enterprise-ltsc-2021),
+  [Windows 11 LTSC 2024](https://learn.microsoft.com/en-us/lifecycle/products/windows-11-enterprise-ltsc-2024).
+- Windows 7 and 8.1:
+  [Windows 7](https://learn.microsoft.com/en-us/lifecycle/products/windows-7),
+  [Windows 8.1](https://learn.microsoft.com/en-us/lifecycle/products/windows-81).
+- Windows Server:
+  [2008 R2](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2008-r2),
+  [2012](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2012),
+  [2012 R2](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2012-r2),
+  [2016](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2016),
+  [2019](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2019),
+  [2022](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2022),
+  [2025](https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2025),
+  using the extended end date.
+- ESU year ends for Windows 10 and Windows Server 2012 and 2012 R2:
+  [Lifecycle FAQ: Extended Security Updates](https://learn.microsoft.com/en-us/lifecycle/faq/extended-security-updates).
 - Whether Datto's parser accepts `STATUS=` is open on every monitor here; see
   [`../README.md`](../README.md).
 - Component `Level` (access tier) is not standardised. Ask before saving.

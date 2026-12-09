@@ -50,7 +50,7 @@ function Get-Day { param([string]$Text) [datetime]::ParseExact($Text, 'yyyy-MM-d
 #   Std    end of support for Home and Pro (and for a row with no separate Enterprise date)
 #   Ent    end of support for Enterprise and Education
 #   Esu    end of each Extended Security Updates year, year 1 first; empty when none is offered
-# Dates are from Microsoft's lifecycle pages as remembered on 2026-12-09, not re-read; the README says to check them.
+# Dates were checked against Microsoft's lifecycle pages on 2026-12-09; the README lists the sources.
 function Get-Row {
     param([string]$Class, [int]$Build, [string]$Name, [string]$Std, [string]$Ent = '', [string[]]$Esu = @())
     if (-not $Ent) { $Ent = $Std }
@@ -79,7 +79,7 @@ $supportTable = @(
     Get-Row Server 14393 'Windows Server 2016' '2027-01-12'
     Get-Row Server 17763 'Windows Server 2019' '2029-01-09'
     Get-Row Server 20348 'Windows Server 2022' '2031-10-14'
-    Get-Row Server 26100 'Windows Server 2025' '2034-10-10'
+    Get-Row Server 26100 'Windows Server 2025' '2034-11-14'
 )
 
 try {
