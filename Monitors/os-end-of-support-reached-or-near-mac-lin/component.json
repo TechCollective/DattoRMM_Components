@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "OS - End Of Support Reached Or Near [Mac] [Lin]",
+    "category": "monitors",
+    "description": "Alerts when macOS, Ubuntu or Debian is past vendor end of support or ends it within the warning window (90 days). Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/os-end-of-support-reached-or-near-mac-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "os-end-of-support-reached-or-near-mac-lin.sh",
+  "variables": [
+    {
+      "name": "usrWarningDays",
+      "type": "string",
+      "direction": "false",
+      "description": "Days before the end-of-support date to start alerting. Whole number 1-365; anything else is refused.",
+      "defaultVal": "90"
+    },
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. OS_SUPPORT_UNKNOWN. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
