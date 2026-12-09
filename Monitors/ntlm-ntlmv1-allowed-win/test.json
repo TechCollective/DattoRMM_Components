@@ -1,0 +1,108 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Runs the monitor as SYSTEM against the runner's real registry. LmCompatibilityLevel not set alerts, judged as the Windows default 3. Level 5 is healthy, twice. Level 2 alerts with the value found and a diagnostic line. Naming the finding in usrAcceptedFindings (any case) makes it healthy and says what was accepted. An unknown finding ID is refused. The value is removed again at the end.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "LmCompatibilityLevel is removed",
+      "run": "Remove-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -ErrorAction SilentlyContinue; 'value removed'",
+      "outputContains": [
+        "value removed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Not set: alert, judged by the Windows default",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: NTLMV1_ALLOWED (LmCompatibilityLevel is not set, Windows default 3, baseline 5)",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "LmCompatibilityLevel is set to 5",
+      "run": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -Value 5 -Type DWord; 'level set'",
+      "outputContains": [
+        "level set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Level 5: healthy",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: LmCompatibilityLevel is 5"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: LmCompatibilityLevel is 5"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Level 5 with the finding accepted: healthy, nothing was accepted",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": "NTLMV1_ALLOWED"
+      },
+      "outputContains": [
+        "STATUS=0 findings: LmCompatibilityLevel is 5"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "LmCompatibilityLevel is set to 2",
+      "run": "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel -Value 2 -Type DWord; 'level set'",
+      "outputContains": [
+        "level set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Level 2: alert, naming the finding and the value found",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: NTLMV1_ALLOWED (LmCompatibilityLevel is 2, baseline 5)",
+        "<-Start Diagnostic->",
+        "NTLMV1_ALLOWED: LmCompatibilityLevel is 2. Only level 5"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Level 2 with the finding accepted (any case, spaces): healthy, and the result says what was accepted",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": " ntlmv1_allowed "
+      },
+      "outputContains": [
+        "STATUS=0 findings (accepted: NTLMV1_ALLOWED)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown finding ID is refused, listing the real ones",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "NTLMV1"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'NTLMV1'; the findings are: NTLMV1_ALLOWED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "LmCompatibilityLevel is removed again",
+      "run": "Remove-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Lsa' -Name LmCompatibilityLevel; 'value removed'",
+      "outputContains": [
+        "value removed"
+      ]
+    }
+  ]
+}

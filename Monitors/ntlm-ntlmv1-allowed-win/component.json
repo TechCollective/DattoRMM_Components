@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "NTLM - NTLMv1 Allowed [Win]",
+    "category": "monitors",
+    "description": "Alerts when the device can still send or accept LM or NTLMv1 (LAN Manager level below 5). Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/ntlm-ntlmv1-allowed-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "ntlm-ntlmv1-allowed-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. NTLMV1_ALLOWED. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
