@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "SMB - Legacy Settings Enabled [Win]",
+    "category": "monitors",
+    "description": "Alerts when SMBv1 is enabled or SMB signing is not required, server or client. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/smb-legacy-settings-enabled-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "smb-legacy-settings-enabled-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. SMB1_CLIENT_ENABLED. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
