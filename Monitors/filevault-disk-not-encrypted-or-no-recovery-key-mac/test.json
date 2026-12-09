@@ -1,0 +1,134 @@
+{
+  "platforms": [
+    "macos"
+  ],
+  "description": "A shimmed fdesetup (first on the root PATH) covers every row of the exit table: FileVault on with a key is healthy, off and no-key are findings, each finding can be accepted on its own, an unknown accepted ID or an unreadable answer is refused, and TERM mid-run still prints one result block. No recovery key is ever printed.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "Install the fdesetup shim in /usr/local/sbin",
+      "script": "tests/install-shim.sh",
+      "outputContains": [
+        "shim installed: /usr/local/sbin/fdesetup"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "On with a personal recovery key: exit 0",
+      "variables": {
+        "tcTestFv": "on-key"
+      },
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: FileVault is on and a personal recovery key is set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "FileVault off: one finding, with a diagnostic",
+      "variables": {
+        "tcTestFv": "off"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: FILEVAULT_OFF (fdesetup status says 'FileVault is Off.', baseline FileVault is On)",
+        "<-Start Diagnostic->",
+        "FILEVAULT_OFF: fdesetup status says 'FileVault is Off.'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "On with no personal recovery key: one finding",
+      "variables": {
+        "tcTestFv": "on-nokey"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: NO_PERSONAL_RECOVERY_KEY (fdesetup haspersonalrecoverykey is false, baseline true)",
+        "NO_PERSONAL_RECOVERY_KEY: FileVault is on"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "FileVault off, accepted (lower case, with spaces): exit 0 naming it",
+      "variables": {
+        "tcTestFv": "off",
+        "usrAcceptedFindings": "filevault_off , NO_PERSONAL_RECOVERY_KEY"
+      },
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings (accepted: FILEVAULT_OFF)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No key, accepted: exit 0 naming it",
+      "variables": {
+        "tcTestFv": "on-nokey",
+        "usrAcceptedFindings": "NO_PERSONAL_RECOVERY_KEY"
+      },
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings (accepted: NO_PERSONAL_RECOVERY_KEY)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Accepting the other finding does not hide this one: exit 1",
+      "variables": {
+        "tcTestFv": "off",
+        "usrAcceptedFindings": "NO_PERSONAL_RECOVERY_KEY"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: FILEVAULT_OFF"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Unknown accepted ID: check could not run",
+      "variables": {
+        "tcTestFv": "on-key",
+        "usrAcceptedFindings": "FILEVAULT_OF"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'FILEVAULT_OF'; the findings are: FILEVAULT_OFF, NO_PERSONAL_RECOVERY_KEY"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "fdesetup status says something unknown: check could not run",
+      "variables": {
+        "tcTestFv": "garbage"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: fdesetup status gave no answer this monitor knows"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "fdesetup hanging: check could not run once fdesetupTimeout is up",
+      "variables": {
+        "tcTestFv": "hang",
+        "fdesetupTimeout": "3"
+      },
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: fdesetup status did not answer within 3s"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "TERM mid-run (fdesetup hanging): one fallback result block within 5 seconds",
+      "script": "tests/kill.sh",
+      "outputContains": [
+        "result within 5 seconds of TERM",
+        "STATUS=Check could not run:",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ],
+      "timeoutSeconds": 60
+    }
+  ]
+}

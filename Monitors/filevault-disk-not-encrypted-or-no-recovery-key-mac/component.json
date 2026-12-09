@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "FileVault - Disk Not Encrypted Or No Recovery Key [Mac]",
+    "category": "monitors",
+    "description": "Alerts when FileVault is off, or on with no personal recovery key. Read-only; never prints a key; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/filevault-disk-not-encrypted-or-no-recovery-key-mac",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "filevault-disk-not-encrypted-or-no-recovery-key-mac.sh",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. NO_PERSONAL_RECOVERY_KEY. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    },
+    {
+      "name": "fdesetupTimeout",
+      "type": "string",
+      "direction": "false",
+      "description": "Seconds allowed per fdesetup call.",
+      "defaultVal": "20"
+    }
+  ]
+}
