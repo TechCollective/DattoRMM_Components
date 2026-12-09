@@ -135,6 +135,20 @@ again.
 > files left behind were the same every time, except where the directory was
 > not root's. Not yet through a Datto agent.
 >
+> **Version 13** (2026-12-04): **a host with no expected-containers list
+> alerts.** Up to version 12, a host where Docker runs and
+> `/etc/tc-docker/expected-containers` does not exist was healthy (`No
+> expected-containers list on this host yet; Docker - Configure Host
+> Maintenance [Lin] creates it`), so a host nobody had configured looked the
+> same as a healthy one. The status text is unchanged; the exit code is now 1,
+> whatever `usrStalePruneAction` says. There is no input variable for it.
+> **Every Docker host this monitor reaches that Host Maintenance has never run
+> on alerts as soon as version 13 is deployed**, until Host Maintenance is run
+> there. Still healthy with no list: Docker stopped (Host Maintenance writes no
+> list on a stopped Docker, so the alert could not be cleared while it stays
+> stopped), and a docker client with no daemon. Covered by the Tier 1 test, which runs in CI; not yet
+> through a Datto agent.
+>
 > **Version 12** (2026-11-30) changes only the text of the `PENDING`
 > diagnostic line (#139). It said to **Add** a container to keep it, which
 > for a container that is stopped on purpose trades this alert for a
@@ -153,7 +167,8 @@ again.
 > longer flagged.** Version 1 installed no script, only a service that runs
 > `docker system prune --all` itself, so such a host now reads as "no prune
 > installed", which is not stale: with no list it is healthy (`No
-> expected-containers list on this host yet`), and nothing tells you its
+> expected-containers list on this host yet`; an alert from version 13, for
+> the missing list), and nothing tells you its
 > unsafe prune is still there. Drop the check only once no host carries a
 > version 1 prune. A version 2 to 10 prune is reported exactly as before
 > (a script with no `TC_PRUNE_VERSION` line, or one below 11, is stale), and
@@ -221,6 +236,7 @@ matches.
 | A running container is **not on the list**, was first seen running at least `usrUnlistedAfterHours` ago, and doesn't match the ignore file | **Unlisted.** Named in the status; alerts only if `usrUnlistedAction` is Alert. First seen survives restarts and redeploys; see [First seen](#first-seen). |
 | A container, running or stopped, has **Compose labels that are not plain names** | **Unreadable.** Counted in the status (`1 with unreadable Compose labels`) whatever `usrUnlistedAction` says; alerts only if `usrUnlistedAction` is Alert, and then named by container name and short id in the diagnostic. Not age-gated and not matched against the ignore file. |
 | A list line is neither key form | Counted as unreadable list lines in the status |
+| Docker is running and there is **no list** | **Not configured.** Always alerts (from version 13): run Docker - Configure Host Maintenance [Lin] on the host. |
 | The host's **prune is stale** (see below) | **Stale prune.** Named first in the status; alerts, set by `usrStalePruneAction` (default Alert). Checked **before** the "no list yet" exit, with or without a list. |
 | A stopped container is **waiting to be removed** by the prune (see below) | Named first after a stale prune, with the date it goes: `2 stopped containers will be removed by the prune (name:a from 2026-11-22, name:b from 2026-11-23)`. Alerts, set by `usrPendingRemovalAction` (default Alert). One whose key matches the ignore file is counted, marked `(ignored)`, and never alerts. |
 | The list has **not been reviewed** (no `/etc/tc-docker/reviewed`) | Named in the status with how long it has waited (`list NOT REVIEWED for 16 days`). Alerts if `usrUnreviewedAction` is Alert; under Warn (the default), alerts once it has waited `usrUnreviewedAfterDays` (default 14) or more. **Until review, stopped or missing containers are reported but never alert on their own**, so onboarding a host raises one item, not one per container. |
@@ -392,8 +408,9 @@ Version 1 of Host Maintenance installed no script: its service ran
 `docker system prune --all --force` itself. Up to version 10 this monitor read
 the service's `ExecStart` to find that layout; version 11 does not read the
 unit, so a version 1 host reads as having no prune installed, and with no list
-its result is the healthy "no list yet". This assumes no host still carries a
-version 1 prune.
+its result is "no list yet", which says nothing about its prune (it was
+healthy up to version 12 and alerts from version 13). This assumes no host
+still carries a version 1 prune.
 
 The status names what was found, for example `prune on this host is version 3,
 older than 11`, or `prune on this host has no version (installed before version
@@ -481,7 +498,7 @@ No customer-specific value is hardcoded. An invalid value makes it report
 | systemd says `docker.service` is not active, and the list has entries | **Exit 1**: "Docker is stopped (docker.service is inactive); its expected containers are not running". No docker command is run, so Docker stays stopped. |
 | systemd says `docker.service` is not active, and there is no list or it is empty | **Exit 0**: "Docker is stopped (…); no expected-containers list on this host yet, so nothing is expected to run" (or "…its expected-containers list is empty…") |
 | `docker info` fails, and there is no `docker.service`, no `/var/run/docker.sock` and no list (a docker client with no daemon on this host) | **Exit 0**: "Docker client installed (…) but no Docker daemon on this host (no docker.service, no /var/run/docker.sock); nothing to check" |
-| Docker installed, no list yet, prune current or not installed | **Exit 0**: says Host Maintenance creates it |
+| Docker running, no list yet, whatever the prune | **Exit 1** (exit 0 up to version 12): "No expected-containers list on this host yet; Docker - Configure Host Maintenance [Lin] creates it", after a stale prune when one is named. Not set by any input variable. |
 | Prune stale, `usrStalePruneAction` Alert, with or without a list, and with Docker stopped or absent (the check reads one file and needs no daemon) | **Exit 1**, the finding first in the status, and `STALE PRUNE` in the diagnostic saying to run Host Maintenance. After a `Check could not run: …` it comes second. |
 | Prune stale, `usrStalePruneAction` Warn | **Exit 0**, the finding named in the status; the rest of the result is as before |
 | Prune stale, `usrStalePruneAction` Ignore | **Exit 0**, not named; the check is not made |

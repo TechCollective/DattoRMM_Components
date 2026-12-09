@@ -22,6 +22,16 @@ _Avoid_: Upload, paste
 A difference between a component in the Component Library and the same component on `main`.
 _Avoid_: Out of sync, mismatch
 
+### Security baseline monitoring
+
+**Finding**:
+A setting on a device that is weaker than our baseline.
+_Avoid_: Weakness, issue, violation
+
+**Accepted finding**:
+A finding a site has agreed to keep, which the monitor does not report.
+_Avoid_: Exception, exclusion, suppressed finding
+
 ### Docker host monitoring
 
 **Expected list**:
