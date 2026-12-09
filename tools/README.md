@@ -281,7 +281,9 @@ does four things:
 
 1. **The packer's tests** (`tools/test_cpt.py`).
 2. **`cpt.py audit`** — fails the build if any `.cpt` is committed under a
-   category folder. Exports are built, not stored.
+   category folder. Exports are built, not stored. It also fails when a
+   component folder has no row in its category README's index table
+   (`Monitors/README.md` today).
 3. **`cpt.py verify`** — reproduces the reference export in
    [`tools/fixtures/`](fixtures/) byte for byte, so a change to the packer that
    breaks the format is caught here.

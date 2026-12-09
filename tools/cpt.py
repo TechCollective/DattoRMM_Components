@@ -438,8 +438,29 @@ def attachments(archive: pathlib.Path) -> list:
         return [n for n in z.namelist() if n not in CORE_FILES and not n.endswith("/")]
 
 
+def index_problems(root: pathlib.Path) -> list:
+    """Component folders with no row in their category README's index table.
+
+    A category README with no '| Component | Folder' table has no index, and
+    is not checked.
+    """
+    problems = []
+    for category in CATEGORIES:
+        readme = root / category.capitalize() / "README.md"
+        if not readme.is_file():
+            continue
+        text = readme.read_text(encoding="utf-8")
+        if "| Component | Folder |" not in text:
+            continue
+        for directory in sorted(p for p in readme.parent.iterdir() if p.is_dir()):
+            if f"]({directory.name})" not in text:
+                problems.append(f"{directory.relative_to(root)} has no row in {readme.relative_to(root)}")
+    return problems
+
+
 def audit(root: pathlib.Path) -> int:
-    """Fail if any .cpt is committed under a category folder.
+    """Fail if any .cpt is committed under a category folder, or a component
+    folder is missing from its category README's index.
 
     Exports are built, never committed. An Applications export bundles the
     vendor's installer and this repo is public, and a committed export silently
@@ -461,9 +482,15 @@ def audit(root: pathlib.Path) -> int:
     if committed:
         print("\nBuild one instead:  python3 tools/cpt.py pack <component-dir>")
         print("See CONTRIBUTING.md.")
+
+    unlisted = index_problems(root)
+    for problem in unlisted:
+        print(f"FAIL  {problem}")
+
+    if committed or unlisted:
         return 1
 
-    print("no committed .cpt files")
+    print("no committed .cpt files, and every indexed category lists its components")
     return 0
 
 
@@ -759,7 +786,7 @@ def main() -> int:
     p.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."))
     p.add_argument("-o", "--out-dir", type=pathlib.Path, default=pathlib.Path("dist"))
 
-    p = sub.add_parser("audit", help="enforce CONTRIBUTING.md's rules for a committed .cpt")
+    p = sub.add_parser("audit", help="fail on a committed .cpt, or a component missing from its category index")
     p.add_argument("--root", type=pathlib.Path, default=pathlib.Path("."))
 
     p = sub.add_parser("stage-release", help="drop exports that must not be published")
