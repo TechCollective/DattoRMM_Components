@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "SChannel - Legacy Protocols Or Ciphers Enabled [Win]",
+    "category": "monitors",
+    "description": "Alerts when SChannel still allows SSL 3.0, TLS 1.0, TLS 1.1, RC4 or 3DES. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/schannel-legacy-protocols-or-ciphers-enabled-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "schannel-legacy-protocols-or-ciphers-enabled-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. TLS10_ENABLED. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}

@@ -36,6 +36,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 | `Docker - Newer Image Versions Available [Lin]` | [`docker-newer-image-versions-available-lin`](docker-newer-image-versions-available-lin) | Not validated — written, not yet run for real |
 | `Docker - Services Not Responding [Lin]` | [`docker-services-not-responding-lin`](docker-services-not-responding-lin) | Not validated — written, not yet run for real |
 | `NTLM - NTLMv1 Allowed [Win]` | [`ntlm-ntlmv1-allowed-win`](ntlm-ntlmv1-allowed-win) | Not validated — written, not yet run for real |
+| `SChannel - Legacy Protocols Or Ciphers Enabled [Win]` | [`schannel-legacy-protocols-or-ciphers-enabled-win`](schannel-legacy-protocols-or-ciphers-enabled-win) | Not validated — written, not yet run for real |
 | `SSH Server - Unsafe Configuration [Lin]` | [`ssh-server-unsafe-configuration-lin`](ssh-server-unsafe-configuration-lin) | Not validated — written, not yet run for real |
 | `Time Sync - Clock Offset Exceeds Threshold [Lin]` | [`time-sync-clock-offset-exceeds-threshold-lin`](time-sync-clock-offset-exceeds-threshold-lin) | Not validated — rewritten, run on one machine, not yet on a client device |
 | `Unattended Upgrades - Not Running [Lin]` | [`unattended-upgrades-not-running-lin`](unattended-upgrades-not-running-lin) | Not validated — imported, unreviewed. **Alert text is unusable** |

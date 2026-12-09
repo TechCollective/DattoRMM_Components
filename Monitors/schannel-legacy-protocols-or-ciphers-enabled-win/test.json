@@ -1,0 +1,202 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Runs the monitor as SYSTEM against the runner's real SChannel settings. With the three protocols set off and no RC4 or 3DES suite enabled it is healthy, twice. With no setting, SSL 3.0 is judged off and TLS 1.0 on, the Windows defaults for the runner's build. TLS 1.1 on for the server only is a finding naming both sides. An enabled 3DES suite is a finding until its SCHANNEL\\Ciphers key has Enabled 0; an enabled RC4 suite is a finding while any of the four RC4 keys is not 0. Accepting findings (any case, spaces) hides them and says what was accepted. An unknown finding ID is refused. The baseline is set again at the end.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "The three protocols are set off and no RC4 or 3DES suite is enabled",
+      "script": "tests/set-baseline.ps1",
+      "outputContains": [
+        "baseline set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Baseline: healthy",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: SSL 3.0, TLS 1.0, TLS 1.1, RC4 and 3DES are off"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: SSL 3.0, TLS 1.0, TLS 1.1, RC4 and 3DES are off"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Baseline with every finding accepted: healthy, nothing was accepted",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": "SSL3_ENABLED, TLS10_ENABLED, TLS11_ENABLED, RC4_ENABLED, 3DES_ENABLED"
+      },
+      "outputContains": [
+        "STATUS=0 findings: SSL 3.0, TLS 1.0, TLS 1.1, RC4 and 3DES are off"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The SSL 3.0 and TLS 1.0 settings are removed",
+      "run": "[Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL 3.0', $false); [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.0', $false); 'settings removed'",
+      "outputContains": [
+        "settings removed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No setting: SSL 3.0 is off by the Windows default, TLS 1.0 is on by it",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: TLS10_ENABLED (TLS 1.0 client on by Windows default, server on by Windows default, baseline off)",
+        "<-Start Diagnostic->",
+        "TLS10_ENABLED: TLS 1.0 client on by Windows default, server on by Windows default (Windows build "
+      ]
+    },
+    {
+      "type": "command",
+      "label": "TLS 1.1 is enabled for the server only",
+      "run": "$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\TLS 1.1\\Server'); $k.SetValue('Enabled', 1, 'DWord'); $k.Close(); 'tls 1.1 server enabled'",
+      "outputContains": [
+        "tls 1.1 server enabled"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Two findings, in check order, naming client and server",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=2 findings: TLS10_ENABLED (TLS 1.0 client on by Windows default, server on by Windows default, baseline off), TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "TLS 1.0 accepted: TLS 1.1 is still reported",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "tls10_enabled"
+      },
+      "outputContains": [
+        "STATUS=1 finding: TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off) (accepted: TLS10_ENABLED)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "SSL 3.0 is enabled for the client",
+      "run": "$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Protocols\\SSL 3.0\\Client'); $k.SetValue('Enabled', 1, 'DWord'); $k.Close(); 'ssl 3.0 client enabled'",
+      "outputContains": [
+        "ssl 3.0 client enabled"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "SSL 3.0 reported first",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=3 findings: SSL3_ENABLED (SSL 3.0 client Enabled is 1, server off by Windows default, baseline off), TLS10_ENABLED (TLS 1.0 client on by Windows default, server on by Windows default, baseline off), TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A 3DES cipher suite is enabled",
+      "run": "Enable-TlsCipherSuite -Name TLS_RSA_WITH_3DES_EDE_CBC_SHA; '3des suite enabled'",
+      "outputContains": [
+        "3des suite enabled"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "3DES suite enabled: a finding naming the suite",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=4 findings: SSL3_ENABLED",
+        "TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off), 3DES_ENABLED (TLS_RSA_WITH_3DES_EDE_CBC_SHA enabled, baseline none)",
+        "3DES_ENABLED: TLS_RSA_WITH_3DES_EDE_CBC_SHA enabled, and Enabled is not 0 under SCHANNEL\\Ciphers for: Triple DES 168."
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The Triple DES 168 cipher key is set to Enabled 0",
+      "run": "$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\Triple DES 168'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); '3des cipher key disabled'",
+      "outputContains": [
+        "3des cipher key disabled"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "3DES disabled by its cipher key: no longer a finding",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=3 findings: SSL3_ENABLED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "An RC4 cipher suite is enabled, and three of the four RC4 cipher keys are set to Enabled 0",
+      "run": "Enable-TlsCipherSuite -Name TLS_RSA_WITH_RC4_128_SHA; $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 64/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 56/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); $k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 40/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); 'rc4 suite enabled'",
+      "outputContains": [
+        "rc4 suite enabled"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "RC4 suite enabled and one RC4 key not disabled: a finding naming the key",
+      "expectExitCode": 1,
+      "outputContains": [
+        "TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off), RC4_ENABLED (TLS_RSA_WITH_RC4_128_SHA enabled, baseline none)",
+        "RC4_ENABLED: TLS_RSA_WITH_RC4_128_SHA enabled, and Enabled is not 0 under SCHANNEL\\Ciphers for: RC4 128/128."
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The last RC4 cipher key is set to Enabled 0, and the Triple DES key is removed",
+      "run": "$k = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\RC4 128/128'); $k.SetValue('Enabled', 0, 'DWord'); $k.Close(); [Microsoft.Win32.Registry]::LocalMachine.DeleteSubKeyTree('SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\SCHANNEL\\Ciphers\\Triple DES 168', $false); 'cipher keys changed'",
+      "outputContains": [
+        "cipher keys changed"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "RC4 disabled by its cipher keys, 3DES back",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=4 findings: SSL3_ENABLED",
+        "TLS11_ENABLED (TLS 1.1 client Enabled is 0, server Enabled is 1, baseline off), 3DES_ENABLED (TLS_RSA_WITH_3DES_EDE_CBC_SHA enabled, baseline none)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "All present findings accepted (any case, spaces): healthy, and the result says what was accepted",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": " ssl3_enabled , tls10_enabled , tls11_enabled , rc4_enabled , 3des_enabled "
+      },
+      "outputContains": [
+        "STATUS=0 findings (accepted: SSL3_ENABLED, TLS10_ENABLED, TLS11_ENABLED, 3DES_ENABLED)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown finding ID is refused, listing the real ones",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "TLS1"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'TLS1'; the findings are: SSL3_ENABLED, TLS10_ENABLED, TLS11_ENABLED, RC4_ENABLED, 3DES_ENABLED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The baseline is set again",
+      "script": "tests/set-baseline.ps1",
+      "outputContains": [
+        "baseline set"
+      ]
+    }
+  ]
+}
