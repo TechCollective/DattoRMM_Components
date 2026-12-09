@@ -146,8 +146,6 @@ the exit table except the WMI and `GetEncryptionMethod` failures.
 
 ## Open questions
 
-- Whether the Tier 1 runner can install BitLocker and encrypt a VHD; if it
-  cannot, the findings rows are untested.
 - Whether Datto's parser accepts `STATUS=` is open on every monitor here; see
   [`../README.md`](../README.md).
 - Component `Level` (access tier) is not standardised. Ask before saving.
