@@ -10,6 +10,9 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Read an issue**: `gh issue view <number> --json number,title,body,labels,comments`.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
 - **Make an issue a sub-issue of a parent**: `gh issue create --parent <parent> ...`, or `gh issue edit <parent> --add-sub-issue <child>` afterwards (`gh` 2.94+). Older `gh`: `gh api --method POST repos/<owner>/<repo>/issues/<parent>/sub_issues -F sub_issue_id=<child-db-id>` (database id, as in **Blocking** below). Without sub-issues, put `Part of #<parent>` at the top of the child body.
+- **Read a parent's progress**: `gh issue view <parent> --json subIssuesSummary,subIssues`. One call gives every sub-issue's number and state.
+- **Close a finished parent**: an open parent whose sub-issues are all closed is closed as completed (`gh issue close <parent> --reason completed --comment "..."`), with no state label and a comment listing each part and its pull request. Find them with `gh issue list --state open --json number,title,subIssuesSummary --jq '.[] | select(.subIssuesSummary.total > 0 and .subIssuesSummary.completed == .subIssuesSummary.total)'`.
+- **Steps outside the repo**: when a spec is split into sub-issues, the steps it leaves outside the repo (a rollout order, a check only a person in Datto can make) get their own `ready-for-human` sub-issue, so the parent closes only when they are done.
 - **Comment on an issue**: `gh issue comment <number> --body "..."`
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
