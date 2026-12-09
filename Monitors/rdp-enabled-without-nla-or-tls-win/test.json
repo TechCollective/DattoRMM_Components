@@ -1,0 +1,239 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Runs the monitor as SYSTEM against the runner's real Remote Desktop registry values. Remote Desktop off is healthy, twice, and stays healthy with NLA off and the security layer RDP. Switched on, those are two findings in check order; each is accepted on its own, both accepted is healthy and names them, and an unknown finding ID is refused. Group Policy values win over local ones in both directions, for NLA, the security layer and Remote Desktop on or off. On with strong local values it is healthy. UserAuthentication not set is the NLA finding, and fDenyTSConnections set nowhere is a check that could not run. The baseline is set again at the end.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "Remote Desktop is off, NLA required, security layer TLS, no Group Policy value",
+      "script": "tests/set-baseline.ps1",
+      "outputContains": [
+        "baseline set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Baseline: healthy, Remote Desktop is off",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is off"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is off"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Local NLA is off and the security layer is RDP, Remote Desktop still off",
+      "run": "reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v UserAuthentication /t REG_DWORD /d 0 /f | Out-Null; reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v SecurityLayer /t REG_DWORD /d 0 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Remote Desktop off is not a finding, whatever its settings",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is off"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Remote Desktop is switched on",
+      "run": "reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "On without NLA, security layer RDP: two findings, in check order, each with a diagnostic line",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=2 findings: RDP_NLA_NOT_REQUIRED (local UserAuthentication is 0, baseline 1), RDP_SECURITY_LAYER_RDP (local SecurityLayer is 0, baseline 1 or 2)",
+        "<-Start Diagnostic->",
+        "RDP_NLA_NOT_REQUIRED: Remote Desktop is on and local UserAuthentication is 0.",
+        "RDP_SECURITY_LAYER_RDP: Remote Desktop is on and local SecurityLayer is 0 (RDP security)."
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "NLA accepted: the security layer is still reported",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "RDP_NLA_NOT_REQUIRED"
+      },
+      "outputContains": [
+        "STATUS=1 finding: RDP_SECURITY_LAYER_RDP (local SecurityLayer is 0, baseline 1 or 2) (accepted: RDP_NLA_NOT_REQUIRED)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Security layer accepted: NLA is still reported",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "RDP_SECURITY_LAYER_RDP"
+      },
+      "outputContains": [
+        "STATUS=1 finding: RDP_NLA_NOT_REQUIRED (local UserAuthentication is 0, baseline 1) (accepted: RDP_SECURITY_LAYER_RDP)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Both accepted (any case, spaces): healthy, and the result names them",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": " rdp_nla_not_required , rdp_security_layer_rdp "
+      },
+      "outputContains": [
+        "STATUS=0 findings (accepted: RDP_NLA_NOT_REQUIRED, RDP_SECURITY_LAYER_RDP)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown finding ID is refused, listing the real ones",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "RDP"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'RDP'; the findings are: RDP_NLA_NOT_REQUIRED, RDP_SECURITY_LAYER_RDP"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Group Policy requires NLA and sets the security layer to Negotiate, over the weak local values",
+      "run": "reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v UserAuthentication /t REG_DWORD /d 1 /f | Out-Null; reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v SecurityLayer /t REG_DWORD /d 1 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Group Policy is honoured over the weak local values: healthy, Remote Desktop on",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is on, NLA is required and the security layer is not RDP"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Local values are strong, Group Policy turns NLA off and sets the security layer to RDP",
+      "run": "reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v UserAuthentication /t REG_DWORD /d 1 /f | Out-Null; reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v SecurityLayer /t REG_DWORD /d 2 /f | Out-Null; reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v UserAuthentication /t REG_DWORD /d 0 /f | Out-Null; reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v SecurityLayer /t REG_DWORD /d 0 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Group Policy is honoured over the strong local values: two findings, named as Group Policy",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=2 findings: RDP_NLA_NOT_REQUIRED (Group Policy UserAuthentication is 0, baseline 1), RDP_SECURITY_LAYER_RDP (Group Policy SecurityLayer is 0, baseline 1 or 2)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Group Policy turns Remote Desktop off, the local value still on",
+      "run": "reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v fDenyTSConnections /t REG_DWORD /d 1 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Group Policy turns Remote Desktop off: healthy",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is off"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Group Policy turns Remote Desktop on, the local value off, the policy's NLA and security layer still weak",
+      "run": "reg.exe add 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\Terminal Services' /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null; reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' /v fDenyTSConnections /t REG_DWORD /d 1 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Group Policy turns Remote Desktop on: the findings are back",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=2 findings: RDP_NLA_NOT_REQUIRED (Group Policy"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Remote Desktop is off, NLA required, security layer TLS, no Group Policy value",
+      "script": "tests/set-baseline.ps1",
+      "outputContains": [
+        "baseline set"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Remote Desktop is switched on, with the baseline's local NLA and TLS",
+      "run": "reg.exe add 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' /v fDenyTSConnections /t REG_DWORD /d 0 /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "On with NLA required and TLS, set locally: healthy",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Remote Desktop is on, NLA is required and the security layer is not RDP"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "UserAuthentication and SecurityLayer are removed",
+      "run": "reg.exe delete 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v UserAuthentication /f | Out-Null; reg.exe delete 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' /v SecurityLayer /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "UserAuthentication not set is the NLA finding; SecurityLayer not set is not a finding",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: RDP_NLA_NOT_REQUIRED (UserAuthentication is not set, baseline 1)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "fDenyTSConnections is removed",
+      "run": "reg.exe delete 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' /v fDenyTSConnections /f | Out-Null; 'registry set'",
+      "outputContains": [
+        "registry set"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "fDenyTSConnections set nowhere: check could not run",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: fDenyTSConnections is not set, so whether Remote Desktop is on is unknown"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The baseline is set again",
+      "script": "tests/set-baseline.ps1",
+      "outputContains": [
+        "baseline set"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "RDP - Enabled Without NLA Or TLS [Win]",
+    "category": "monitors",
+    "description": "Alerts when Remote Desktop is on without Network Level Authentication, or with its security layer set to RDP. Remote Desktop off is healthy. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/rdp-enabled-without-nla-or-tls-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "rdp-enabled-without-nla-or-tls-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. RDP_SECURITY_LAYER_RDP. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
