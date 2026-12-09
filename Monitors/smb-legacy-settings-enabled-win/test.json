@@ -7,7 +7,7 @@
     {
       "type": "command",
       "label": "SMBv1 is off and signing is required, server and client",
-      "run": "Set-SmbServerConfiguration -EnableSMB1Protocol $false -RequireSecuritySignature $true -Force; Set-SmbClientConfiguration -RequireSecuritySignature $true -Force; if (Test-Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10') { if ((Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10').PSObject.Properties['ImagePath']) { Set-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10' -Name Start -Value 4 -Type DWord } else { Remove-Item 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10' -Recurse } }; 'baseline set'",
+      "script": "tests/set-baseline.ps1",
       "outputContains": [
         "baseline set"
       ]
@@ -128,7 +128,7 @@
     {
       "type": "command",
       "label": "The baseline is set again",
-      "run": "Set-SmbServerConfiguration -EnableSMB1Protocol $false -RequireSecuritySignature $true -Force; Set-SmbClientConfiguration -RequireSecuritySignature $true -Force; if (Test-Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10') { if ((Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10').PSObject.Properties['ImagePath']) { Set-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10' -Name Start -Value 4 -Type DWord } else { Remove-Item 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\mrxsmb10' -Recurse } }; 'baseline set'",
+      "script": "tests/set-baseline.ps1",
       "outputContains": [
         "baseline set"
       ]
