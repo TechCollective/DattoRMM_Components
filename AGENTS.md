@@ -1,7 +1,8 @@
 # Agents
 
-Read README.md and CONTRIBUTING.md first: this repo is public, and every
-component change goes branch → PR → merge → paste into Datto.
+This repo is public. Before changing a file, read README.md and
+CONTRIBUTING.md: every change goes branch → PR → merge, and a component is
+then pasted into Datto.
 
 ## Checks
 
