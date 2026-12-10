@@ -1,0 +1,52 @@
+{
+  "general": {
+    "name": ".NET Framework - Install Security Update by KB [Win]",
+    "category": "scripts",
+    "description": "Installs the .NET Framework KB matching this device's build and .NET branch straight from the Microsoft Update Catalog, ignoring update deferrals. Check mode only reports.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/net-framework-install-security-update-by-kb-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "3600",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "net-framework-install-security-update-by-kb-win.ps1",
+  "variables": [
+    {
+      "name": "usrMode",
+      "type": "map",
+      "direction": "false",
+      "description": "Check = report only (writes the UDF, changes nothing). Install = download, verify and install.",
+      "defaultVal": "Check",
+      "options": [
+        { "name": "Check", "value": "check" },
+        { "name": "Install", "value": "install" }
+      ]
+    },
+    {
+      "name": "usrReboot",
+      "type": "map",
+      "direction": "false",
+      "description": "If required = restart 5 minutes after an install that needs it. No = leave the restart to you; the fix is not active until then.",
+      "defaultVal": "No",
+      "options": [
+        { "name": "No", "value": "no" },
+        { "name": "If required", "value": "ifrequired" }
+      ]
+    },
+    {
+      "name": "usrUdfNumber",
+      "type": "string",
+      "direction": "false",
+      "description": "UDF 1-300 to write the result to (e.g. KB5137284 MISSING 2026-12-09). Blank = no UDF.",
+      "defaultVal": ""
+    },
+    {
+      "name": "usrRules",
+      "type": "string",
+      "direction": "false",
+      "description": "build|.NET branches|KB[|msu url], separated by ; . Default: the December 2026 .NET Framework updates for CVE-2026-142748.",
+      "defaultVal": "14393|4.6.2,4.7,4.7.1,4.7.2|KB5134786; 14393|4.8|KB5137295; 17763|4.7.2|KB5137290; 17763|4.8|KB5137289; 19044|4.8|KB5137288; 19045|4.8|KB5137288; 19044|4.8.1|KB5137285; 19045|4.8.1|KB5137285; 20348|4.8|KB5137287; 20348|4.8.1|KB5137284; 22631|4.8.1|KB5137286; 26100|4.8.1|KB5137282; 26200|4.8.1|KB5137282"
+    }
+  ]
+}
