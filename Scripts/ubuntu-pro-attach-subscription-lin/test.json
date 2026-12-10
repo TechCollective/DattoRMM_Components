@@ -2,7 +2,7 @@
   "platforms": [
     "linux"
   ],
-  "description": "With no real token anywhere: a missing or malformed token is refused with exit 2; Debian, an interim Ubuntu and Ubuntu 14.04 are refused with exit 3; on the runner and in Ubuntu 16.04 and 18.04 containers the Pro client is installed or upgraded and a made-up token makes the attach fail with exit 5, never exit 0, with the token absent from the output, /tmp and the Pro client's logs. A real attach, the already-attached second run, Livepatch and a real attach on 16.04 and 18.04 need a real token and are Tier 2.",
+  "description": "With no real token anywhere: a missing or malformed token is refused with exit 2; Debian, an interim Ubuntu and Ubuntu 14.04 are refused with exit 3; on the runner and in Ubuntu 16.04 and 18.04 containers the Pro client is installed or upgraded and a made-up token makes the attach fail with exit 5, never exit 0, with the token absent from the output, /tmp and the Pro client's logs and state. A real attach, the already-attached second run, Livepatch and a real attach on 16.04 and 18.04 need a real token and are Tier 2.",
   "variables": {},
   "steps": [
     {
@@ -77,8 +77,8 @@
     },
     {
       "type": "command",
-      "label": "Afterwards: a Pro client that supports --attach-config is installed, the machine is still unattached, and no file in /tmp or the logs holds the token",
-      "run": "pro attach --help | grep -q -- --attach-config && echo 'attach-config is supported'; pro status --format json | python3 -c 'import json,sys; print(\"attached:\", json.load(sys.stdin)[\"attached\"])'; f=$(grep -rl tc-test-invalid-token /tmp /var/log /var/lib/ubuntu-advantage /etc/ubuntu-advantage 2>/dev/null); echo \"$f\"; echo \"files holding the token: $(echo -n \"$f\" | grep -c .)\"",
+      "label": "Afterwards: a Pro client that supports --attach-config is installed, the machine is still unattached, and nothing the component or the Pro client writes holds the token: /tmp and the Pro client's logs and state (sudo's own log is left out: this harness passes variables on a sudo command line, which Datto does not)",
+      "run": "pro attach --help | grep -q -- --attach-config && echo 'attach-config is supported'; pro status --format json | python3 -c 'import json,sys; print(\"attached:\", json.load(sys.stdin)[\"attached\"])'; f=$(grep -rl tc-test-invalid-token /tmp /var/log/ubuntu-advantage* /var/lib/ubuntu-advantage /etc/ubuntu-advantage 2>/dev/null); echo \"$f\"; echo \"files holding the token: $(echo -n \"$f\" | grep -c .)\"",
       "outputContains": [
         "attach-config is supported",
         "attached: False",
