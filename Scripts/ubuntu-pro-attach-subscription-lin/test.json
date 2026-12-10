@@ -78,9 +78,9 @@
     {
       "type": "command",
       "label": "Afterwards: a Pro client that supports --attach-config is installed, the machine is still unattached, and no file in /tmp or the logs holds the token",
-      "run": "echo \"attach-config supported: $(pro attach --help | grep -c -- --attach-config)\"; pro status --format json | python3 -c 'import json,sys; print(\"attached:\", json.load(sys.stdin)[\"attached\"])'; echo \"files holding the token: $(grep -rl tc-test-invalid-token /tmp /var/log /var/lib/ubuntu-advantage /etc/ubuntu-advantage 2>/dev/null | wc -l)\"",
+      "run": "pro attach --help | grep -q -- --attach-config && echo 'attach-config is supported'; pro status --format json | python3 -c 'import json,sys; print(\"attached:\", json.load(sys.stdin)[\"attached\"])'; f=$(grep -rl tc-test-invalid-token /tmp /var/log /var/lib/ubuntu-advantage /etc/ubuntu-advantage 2>/dev/null); echo \"$f\"; echo \"files holding the token: $(echo -n \"$f\" | grep -c .)\"",
       "outputContains": [
-        "attach-config supported: 1",
+        "attach-config is supported",
         "attached: False",
         "files holding the token: 0"
       ]
