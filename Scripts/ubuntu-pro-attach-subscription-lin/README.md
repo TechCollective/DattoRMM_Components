@@ -5,7 +5,10 @@ and enables extended security maintenance (ESM). It is meant for servers past
 the end of standard support as much as for current ones.
 
 > **Status: Not Validated.** Written 2026-12-10. Run in Ubuntu 16.04 to 24.04
-> containers with a made-up token only. No real attach has been made with it.
+> containers with a made-up token only. Run once on a real 20.04 server,
+> 2026-12-10: it carried on past a failing third-party repository as designed,
+> and Canonical refused the token (exit 5). No successful attach has been made
+> with it.
 
 ## What it does
 
@@ -60,6 +63,8 @@ Variables section, under **Global & Site**, select `UbuntuProToken`. Datto
 passes a site variable to a job only if the component selects it by name. An
 import does not carry this selection, so do it after every import. Without it
 the run exits 2 saying the variable is missing, even though the site has it.
+Confirmed on one device, 2026-12-10: exit 2 before the selection, and the
+token reached the script after it.
 
 ### The site variable
 
@@ -138,10 +143,6 @@ Never a customer first.
 
 ## Open questions
 
-- The site variable did not reach the script until it was selected in the
-  component (first run on a device, 2026-12-10: exit 2 with the site variable
-  set). Whether selecting it under Global & Site fixes that is Datto's
-  documented behaviour, not yet confirmed here by a run.
 - Whether `component.json` and a built export can carry the Global & Site
   selection, so an import needs no hand step.
 - Whether Datto hides a masked variable's value in job output. This component
