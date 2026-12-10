@@ -17,7 +17,10 @@ Reads the Windows build (`CurrentBuildNumber`) and the .NET Framework 4.x
 `Release` value from the registry, works out the branch (4.6.2 to 4.8.1), and
 finds the rule in `usrRules` for that build and branch. Then:
 
-- **Already installed** (`Get-HotFix`) → reports it and stops.
+- **Already installed** (`Get-HotFix`) → reports it and stops. If Windows has a
+  restart pending, it says `ALREADY_INSTALLED_REBOOT_PENDING` and keeps the UDF at
+  `REBOOT_REQUIRED`, because the fix may not be active yet. In Install mode with
+  `usrReboot = If required`, it schedules that restart.
 - **Check mode** → looks the KB up on the Microsoft Update Catalog, prints the
   download it would use and writes `MISSING` to the UDF. **Changes nothing on
   the device** apart from the UDF.
@@ -101,6 +104,7 @@ Windows 11 26H1 and 26H2 (build numbers not confirmed), and Server 2019 with
 | Exit | STATUS | Meaning |
 |---|---|---|
 | 0 | `ALREADY_INSTALLED` | The KB is installed. Nothing done. |
+| 0 | `ALREADY_INSTALLED_REBOOT_PENDING` | The KB is installed, but a restart is pending, so it may not be active yet. |
 | 0 | `MISSING` | Check mode: the KB is not installed. Nothing done. |
 | 0 | `INSTALLED` | Installed, no restart requested. |
 | 0 | `INSTALLED_REBOOT_REQUIRED` | Installed, **not active until a restart**. |
@@ -163,7 +167,9 @@ Never a customer first.
   per device, with no peer caching.
 - `Get-HotFix` is the installed check. A newer cumulative update that replaces
   the KB shows up as exit 4 from `wusa.exe`, not as installed.
-- `TC_TEST_PLATFORM` and `TC_TEST_INSTALLED` are test hooks for CI. Datto never
+- A pending restart is read from the CBS `RebootPending` key. It may have been
+  left by a different update, but either way the device needs a restart.
+- `TC_TEST_PLATFORM`, `TC_TEST_INSTALLED` and `TC_TEST_RESTART_PENDING` are test hooks for CI. Datto never
   sets them; do not add them as input variables.
 
 ## Open questions

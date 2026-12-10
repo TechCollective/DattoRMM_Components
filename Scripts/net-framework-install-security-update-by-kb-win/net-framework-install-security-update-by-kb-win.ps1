@@ -190,7 +190,20 @@ function Test-KbInstalled {
     return [bool](Get-HotFix -Id $Kb -ErrorAction SilentlyContinue)
 }
 
+function Test-RestartPending {
+    if ($env:TC_TEST_PLATFORM) { return ("" + $env:TC_TEST_RESTART_PENDING) -eq '1' }
+    return (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending')
+}
+
 if (Test-KbInstalled $script:Kb) {
+    if (Test-RestartPending) {
+        # Installed but not active yet: keep saying so, or the UDF would hide an unprotected device.
+        if ($mode -eq 'install' -and $reboot -eq 'ifrequired') {
+            & shutdown.exe /r /t 300 /d p:2:17 /c ('Restarting in 5 minutes to finish installing ' + $script:Kb + ' (security update).')
+            Exit-Component 'INSTALLED_RESTARTING' 0 ($script:Kb + ' is installed and a restart is pending. Restart scheduled in 5 minutes.') 'INSTALLED_RESTARTING'
+        }
+        Exit-Component 'ALREADY_INSTALLED_REBOOT_PENDING' 0 ($script:Kb + ' is installed, but this device has a restart pending: the fix may not be active until it restarts.') 'REBOOT_REQUIRED'
+    }
     Exit-Component 'ALREADY_INSTALLED' 0 ($script:Kb + ' is already installed. Nothing to do.') 'INSTALLED'
 }
 
