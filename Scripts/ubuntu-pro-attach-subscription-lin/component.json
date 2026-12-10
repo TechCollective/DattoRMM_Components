@@ -5,7 +5,7 @@
     "description": "Attaches an Ubuntu LTS server to Ubuntu Pro using the site variable UbuntuProToken and enables ESM; installs no updates.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/ubuntu-pro-attach-subscription-lin",
     "uid": "1a8fdc44-64c3-45d6-ac64-c0ea649645bb",
     "hash": "",
-    "version": "1",
+    "version": "2",
     "timeout": "900",
     "securityLevel": "5",
     "installType": "unix"

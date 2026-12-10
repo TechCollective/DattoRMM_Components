@@ -135,7 +135,7 @@ else
     echo "${out//"$token"/[token removed]}" | tail -n 15
     state=$(pro_state) || die 1 "could not read 'pro status' after the attach."
     if [ "$(echo "$state" | head -n 1)" != "attached" ]; then
-        die 5 "the attach failed (pro attach exit $rc). Check the token and that this host can reach Canonical's contract server."
+        die 5 "the attach failed (pro attach exit $rc). The Pro client's reason is on the line above. 'Invalid token' means Canonical's server was reached and refused the token."
     fi
 fi
 
