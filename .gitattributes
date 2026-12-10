@@ -1,0 +1,10 @@
+# Both files grow by one line per component, so two branches adding a line in
+# the same place is the usual conflict. union keeps both lines, and
+# `git merge origin/main` then resolves it with no editing.
+#
+# GitHub's merge button ignores this: a pull request it shows as conflicting
+# still needs main merged into its branch locally, then a push.
+#
+# shortcut: union also joins two different edits of one existing line, with no conflict marker; if that ever happens, generate the index instead.
+Monitors/README.md                 merge=union
+tools/public-safety-allowlist.txt  merge=union

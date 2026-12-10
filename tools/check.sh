@@ -28,6 +28,7 @@ step "Audit committed .cpt" python3 tools/cpt.py audit
 step "Build every component" python3 tools/cpt.py pack-all --out-dir "$dist"
 step "Shared blocks match" python3 tools/check-shared-blocks.py
 step "Addresses and domains" python3 tools/check-public-safety.py
+step "Commit messages (this branch)" python3 tools/check-commit-messages.py
 if gitleaks git --help >/dev/null 2>&1; then
     step "Secret scan (this branch)" gitleaks git --no-banner --redact --log-opts=origin/main..HEAD .
 else

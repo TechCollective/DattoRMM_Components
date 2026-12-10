@@ -153,6 +153,10 @@ lines gets mangled often enough to be worth avoiding entirely.
 
     git commit -F .git/COMMIT_DRAFT
 
+Name an issue in a commit message as `Refs #12`. `Closes #12` belongs in the
+pull request body only: in a commit it closes the issue on merge whatever the
+body says, and the checks fail it.
+
 **6. Push the branch.**
 
     git push -u origin disk-space-free-space-below-threshold-lin
@@ -160,6 +164,10 @@ lines gets mangled often enough to be worth avoiding entirely.
 **7. Open the pull request.** A push does not create one. Open it on GitHub, or:
 
     gh pr create --fill
+
+If GitHub shows a conflict in `Monitors/README.md` or
+`tools/public-safety-allowlist.txt`, another component's line landed first.
+`git merge origin/main` keeps both lines without editing; push the result.
 
 **8. Merge, then paste into Datto.** In that order — the merge commit is the
 record of what was pasted. A component edited in Datto without a matching commit
