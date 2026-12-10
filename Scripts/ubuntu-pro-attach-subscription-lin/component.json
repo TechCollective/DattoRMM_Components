@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "Ubuntu Pro - Attach Subscription [Lin]",
+    "category": "scripts",
+    "description": "Attaches an Ubuntu LTS server to Ubuntu Pro using the site variable UbuntuProToken and enables ESM; installs no updates.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/ubuntu-pro-attach-subscription-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "900",
+    "securityLevel": "5",
+    "installType": "unix"
+  },
+  "body": "ubuntu-pro-attach-subscription-lin.sh",
+  "variables": [
+    {
+      "name": "usrEnableLivepatch",
+      "type": "boolean",
+      "direction": "false",
+      "description": "true = also enable Livepatch. esm-infra and esm-apps are always enabled.",
+      "defaultVal": "false"
+    }
+  ]
+}

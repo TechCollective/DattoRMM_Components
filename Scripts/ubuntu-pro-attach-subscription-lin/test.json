@@ -1,0 +1,174 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "With no real token anywhere: a missing or malformed token is refused with exit 2; Debian, an interim Ubuntu and Ubuntu 14.04 are refused with exit 3; on the runner and in Ubuntu 16.04 and 18.04 containers the Pro client is installed or upgraded and a made-up token makes the attach fail with exit 5, never exit 0, with the token absent from the output, /tmp and the Pro client's logs and state. A real attach, the already-attached second run, Livepatch and a real attach on 16.04 and 18.04 need a real token and are Tier 2.",
+  "variables": {},
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "No token: refused with exit 2 before anything is installed",
+      "expectExitCode": 2,
+      "outputContains": [
+        "the site variable UbuntuProToken is missing or empty"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A token with characters no token has: refused with exit 2, and not printed",
+      "variables": {
+        "UbuntuProToken": "tc-test: {bad}"
+      },
+      "expectExitCode": 2,
+      "outputContains": [
+        "characters a Pro token never has"
+      ],
+      "outputNotContains": [
+        "{bad}"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Not Ubuntu (a Debian container): exit 3",
+      "run": "docker run --rm -v \"$PWD/Scripts/ubuntu-pro-attach-subscription-lin\":/c:ro -e UbuntuProToken=tc-test-invalid-token debian:12-slim bash /c/ubuntu-pro-attach-subscription-lin.sh",
+      "expectExitCode": 3,
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "this is not Ubuntu"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "An interim release (an Ubuntu 23.10 container): exit 3, and the message says to upgrade the release",
+      "run": "docker run --rm -v \"$PWD/Scripts/ubuntu-pro-attach-subscription-lin\":/c:ro -e UbuntuProToken=tc-test-invalid-token ubuntu:23.10 bash /c/ubuntu-pro-attach-subscription-lin.sh",
+      "expectExitCode": 3,
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "is an interim release",
+        "release upgrade"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Older than 16.04 (an Ubuntu 14.04 container): exit 3",
+      "run": "docker run --rm -v \"$PWD/Scripts/ubuntu-pro-attach-subscription-lin\":/c:ro -e UbuntuProToken=tc-test-invalid-token ubuntu:14.04 bash /c/ubuntu-pro-attach-subscription-lin.sh",
+      "expectExitCode": 3,
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "is older than 16.04"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A made-up token: the attach fails with exit 5 and the token is not printed",
+      "variables": {
+        "UbuntuProToken": "tc-test-invalid-token"
+      },
+      "expectExitCode": 5,
+      "outputContains": [
+        "Requested services: esm-infra esm-apps",
+        "Pro client:",
+        "the attach failed"
+      ],
+      "outputNotContains": [
+        "tc-test-invalid-token",
+        "livepatch"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Afterwards: a Pro client that supports --attach-config is installed, the machine is still unattached, and nothing the component or the Pro client writes holds the token: /tmp and the Pro client's logs and state (sudo's own log is left out: this harness passes variables on a sudo command line, which Datto does not)",
+      "run": "pro attach --help | grep -q -- --attach-config && echo 'attach-config is supported'; pro status --format json | python3 -c 'import json,sys; print(\"attached:\", json.load(sys.stdin)[\"attached\"])'; f=$(grep -rl tc-test-invalid-token /tmp /var/log/ubuntu-advantage* /var/lib/ubuntu-advantage /etc/ubuntu-advantage 2>/dev/null); echo \"$f\"; echo \"files holding the token: $(echo -n \"$f\" | grep -c .)\"",
+      "outputContains": [
+        "attach-config is supported",
+        "attached: False",
+        "files holding the token: 0"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Livepatch asked for: it joins the requested services; still exit 5 with a made-up token",
+      "variables": {
+        "UbuntuProToken": "tc-test-invalid-token",
+        "usrEnableLivepatch": "true"
+      },
+      "expectExitCode": 5,
+      "outputContains": [
+        "Requested services: esm-infra esm-apps livepatch"
+      ],
+      "outputNotContains": [
+        "tc-test-invalid-token"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Ubuntu 16.04, past standard support (a container): the Pro client is installed and a made-up token gives exit 5, not printed",
+      "run": "docker run --rm -v \"$PWD/Scripts/ubuntu-pro-attach-subscription-lin\":/c:ro -e UbuntuProToken=tc-test-invalid-token ubuntu:16.04 bash /c/ubuntu-pro-attach-subscription-lin.sh",
+      "expectExitCode": 5,
+      "timeoutSeconds": 600,
+      "outputContains": [
+        "Ubuntu 16.04",
+        "Pro client:",
+        "the attach failed"
+      ],
+      "outputNotContains": [
+        "tc-test-invalid-token"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Ubuntu 18.04, past standard support (a container): the Pro client is installed and a made-up token gives exit 5, not printed",
+      "run": "docker run --rm -v \"$PWD/Scripts/ubuntu-pro-attach-subscription-lin\":/c:ro -e UbuntuProToken=tc-test-invalid-token ubuntu:18.04 bash /c/ubuntu-pro-attach-subscription-lin.sh",
+      "expectExitCode": 5,
+      "timeoutSeconds": 600,
+      "outputContains": [
+        "Ubuntu 18.04",
+        "Pro client:",
+        "the attach failed"
+      ],
+      "outputNotContains": [
+        "tc-test-invalid-token"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "tier": 2,
+      "label": "A real token in the site variable: attached, esm-infra and esm-apps enabled, exit 0",
+      "outputContains": [
+        "Ubuntu Pro: attached",
+        "esm-infra: enabled",
+        "esm-apps: enabled",
+        "installed by patch management"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "tier": 2,
+      "label": "Second run on the attached machine: does not attach again, exit 0",
+      "outputContains": [
+        "Already attached",
+        "Ubuntu Pro: attached"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "tier": 2,
+      "label": "Attached machine, Livepatch asked for: it is enabled, or the run exits 6 naming it",
+      "variables": {
+        "usrEnableLivepatch": "true"
+      },
+      "outputContains": [
+        "Enabling livepatch"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "tier": 2,
+      "label": "A real attach on a 16.04 server and on an 18.04 server",
+      "outputContains": [
+        "Ubuntu Pro: attached",
+        "esm-infra: enabled"
+      ]
+    }
+  ]
+}
