@@ -39,6 +39,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 | `Docker - Services Not Responding [Lin]` | [`docker-services-not-responding-lin`](docker-services-not-responding-lin) | Not validated — written, not yet run for real |
 | `FileVault - Disk Not Encrypted Or No Recovery Key [Mac]` | [`filevault-disk-not-encrypted-or-no-recovery-key-mac`](filevault-disk-not-encrypted-or-no-recovery-key-mac) | Not validated — written, not yet run for real |
 | `NTLM - NTLMv1 Allowed [Win]` | [`ntlm-ntlmv1-allowed-win`](ntlm-ntlmv1-allowed-win) | Not validated — written, not yet run for real |
+| `OS - End Of Support Reached Or Near [Mac] [Lin]` | [`os-end-of-support-reached-or-near-mac-lin`](os-end-of-support-reached-or-near-mac-lin) | Not validated — written, not yet run for real |
 | `RDP - Enabled Without NLA Or TLS [Win]` | [`rdp-enabled-without-nla-or-tls-win`](rdp-enabled-without-nla-or-tls-win) | Not validated — written, not yet run for real |
 | `SChannel - Legacy Protocols Or Ciphers Enabled [Win]` | [`schannel-legacy-protocols-or-ciphers-enabled-win`](schannel-legacy-protocols-or-ciphers-enabled-win) | Not validated — written, not yet run for real |
 | `SMB - Legacy Settings Enabled [Win]` | [`smb-legacy-settings-enabled-win`](smb-legacy-settings-enabled-win) | Not validated — written, not yet run for real |

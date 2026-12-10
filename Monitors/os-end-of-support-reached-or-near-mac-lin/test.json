@@ -1,0 +1,426 @@
+{
+  "platforms": [
+    "macos",
+    "linux"
+  ],
+  "description": "Each of macOS, Ubuntu and Debian is healthy while supported, alerts inside the warning window and after the end date, and alerts as unknown when missing from the table; Ubuntu Pro with esm-infra enabled moves an LTS to its extended end date, and an unreadable Pro status refuses to call the host healthy; accepted findings are listed, not reported; bad input is refused. TERM mid-run still prints one fallback result block.",
+  "steps": [
+    {
+      "type": "command",
+      "label": "Plant the os-release files and, on Linux, the pro shim",
+      "script": "tests/setup.sh",
+      "outputContains": [
+        "os-release files planted"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 24.04 in standard support: exit 0, the date and days left",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Ubuntu 24.04 support until 2029-05-31 (904 days)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-24.04"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Debian 12 in long-term support: exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Debian 12 support until 2028-06-30"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "macOS 15 supported: exit 0, full version shown",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: macOS 15.6.1 support until 2027-09-15"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestMacVersion": "15.6.1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "macOS 14 inside the 90-day window: OS_SUPPORT_ENDING, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_ENDING (macOS 14.7.1 support ends 2026-09-14, in 75 days, warning window 90 days)",
+        "<-Start Diagnostic->",
+        "OS_SUPPORT_ENDING: macOS 14.7.1"
+      ],
+      "variables": {
+        "tcTestToday": "2026-07-01",
+        "tcTestMacVersion": "14.7.1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "macOS 13 past end of support: OS_SUPPORT_ENDED, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_ENDED (macOS 13.1 support ended 2025-09-15)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestMacVersion": "13.1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "macOS older than 11 (10.15): OS_SUPPORT_ENDED, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDED (macOS 10.15.7 support ended 2022-09-12)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestMacVersion": "10.15.7"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "macOS major missing from the table: OS_SUPPORT_UNKNOWN, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_UNKNOWN (macOS 99.0 is not in the support table)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestMacVersion": "99.0"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 20.04 without Ubuntu Pro: OS_SUPPORT_ENDED, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_ENDED (Ubuntu 20.04 support ended 2025-05-31)",
+        "<-Start Diagnostic->",
+        "557 days ago"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-20.04"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 20.04 with Pro attached and esm-infra enabled: exit 0, the extended date",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Ubuntu 20.04 extended maintenance until 2030-05-31"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-20.04",
+        "tcTestPro": "enabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 20.04 with Pro attached but esm-infra disabled: OS_SUPPORT_ENDED, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDED (Ubuntu 20.04 support ended 2025-05-31)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-20.04",
+        "tcTestPro": "disabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 22.04 near the end of standard support, no Pro: OS_SUPPORT_ENDING, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_ENDING (Ubuntu 22.04 support ends 2027-05-31, in 60 days, warning window 90 days)"
+      ],
+      "variables": {
+        "tcTestToday": "2027-04-01",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 22.04 near the end of standard support with esm-infra enabled: exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Ubuntu 22.04 extended maintenance until 2032-05-31"
+      ],
+      "variables": {
+        "tcTestToday": "2027-04-01",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
+        "tcTestPro": "enabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 22.04 inside the window of its extended maintenance end: OS_SUPPORT_ENDING names it",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDING (Ubuntu 22.04 extended maintenance ends 2032-05-31, in 60 days"
+      ],
+      "variables": {
+        "tcTestToday": "2032-04-01",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
+        "tcTestPro": "enabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 22.04 past its extended maintenance end: OS_SUPPORT_ENDED",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDED (Ubuntu 22.04 extended maintenance ended 2032-05-31)"
+      ],
+      "variables": {
+        "tcTestToday": "2032-06-02",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
+        "tcTestPro": "enabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu 25.04 (no extended maintenance) past its end, Pro enabled: still OS_SUPPORT_ENDED",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDED (Ubuntu 25.04 support ended 2026-01-15)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-25.04",
+        "tcTestPro": "enabled"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Pro status unreadable (error) while standard support is near its end: check could not run, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: Ubuntu 22.04 is near the end of standard support and Ubuntu Pro status could not be read"
+      ],
+      "variables": {
+        "tcTestToday": "2027-04-01",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
+        "tcTestPro": "error"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Pro status unreadable (garbage) while standard support is near its end: check could not run, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: Ubuntu 22.04 is near the end of standard support and Ubuntu Pro status could not be read"
+      ],
+      "variables": {
+        "tcTestToday": "2027-04-01",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-22.04",
+        "tcTestPro": "garbage"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Pro status unreadable while standard support is far off: not consulted, exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Ubuntu 24.04"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-24.04",
+        "tcTestPro": "error"
+      },
+      "platforms": [
+        "linux"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Debian 11 past the end of long-term support: OS_SUPPORT_ENDED, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_ENDED (Debian 11 support ended 2026-08-31)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-11"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Debian 12 with a 30-day window, 60 days out: exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Debian 12 support until 2028-06-30 (60 days)"
+      ],
+      "variables": {
+        "tcTestToday": "2028-05-01",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12",
+        "usrWarningDays": "30"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Debian 12 with the default window, 60 days out: OS_SUPPORT_ENDING",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_ENDING (Debian 12 support ends 2028-06-30, in 60 days, warning window 90 days)"
+      ],
+      "variables": {
+        "tcTestToday": "2028-05-01",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Distribution missing from the table: OS_SUPPORT_UNKNOWN, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: OS_SUPPORT_UNKNOWN (fedora 41 is not in the support table)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/fedora-41"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ubuntu version missing from the table: OS_SUPPORT_UNKNOWN, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "OS_SUPPORT_UNKNOWN (Ubuntu 99.04 is not in the support table)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-99.04"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Accepted finding, lower case in a list: not reported, listed as accepted, exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings (accepted: OS_SUPPORT_ENDED)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-11",
+        "usrAcceptedFindings": "os_support_ending, os_support_ended"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "An accepted finding that is not present is not mentioned: exit 0",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Debian 12 support until"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12",
+        "usrAcceptedFindings": "OS_SUPPORT_ENDED"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Unknown finding ID in usrAcceptedFindings: refused, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'NOPE'; the findings are: OS_SUPPORT_ENDED, OS_SUPPORT_ENDING, OS_SUPPORT_UNKNOWN"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12",
+        "usrAcceptedFindings": "NOPE"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "usrWarningDays not a number: refused, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrWarningDays must be a whole number 1-365 (given: 'abc')"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12",
+        "usrWarningDays": "abc"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "usrWarningDays out of range: refused, exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrWarningDays must be between 1 and 365 (given: 400)"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/debian-12",
+        "usrWarningDays": "400"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings: Ubuntu 24.04"
+      ],
+      "variables": {
+        "tcTestToday": "2026-12-09",
+        "tcTestOsRelease": "/tmp/tc-os/ubuntu-24.04"
+      }
+    },
+    {
+      "type": "command",
+      "label": "TERM mid-run (pro status hanging): one fallback result block at once, saying it was stopped by a signal; the job ends 143",
+      "platforms": [
+        "linux"
+      ],
+      "script": "tests/kill.sh",
+      "outputContains": [
+        "exit status: 143.",
+        "result within 5 seconds of TERM",
+        "STATUS=Check failed before it could decide (stopped by a signal)",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ],
+      "timeoutSeconds": 60
+    }
+  ]
+}
