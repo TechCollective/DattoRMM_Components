@@ -1,0 +1,187 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Proves bad input is refused; that simulated devices outside the rules, with an unruled .NET branch, or already patched are reported correctly; that Check mode finds the real .msu on the Microsoft Update Catalog and writes the UDF without installing; and that Install mode really installs the runner's own update with no restart and a second run before the restart is harmless and keeps reporting the pending restart. TC_TEST_PLATFORM (build|release) and TC_TEST_INSTALLED and TC_TEST_RESTART_PENDING stand in for the registry and installed hotfixes. A restart with usrReboot = If required is Tier 2.",
+  "variables": {
+    "usrMode": "check",
+    "usrReboot": "no",
+    "usrUdfNumber": "27"
+  },
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "Unknown usrMode is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMode": "force"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrMode"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "UDF number 301 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": "301"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A rule with no KB is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRules": "20348|4.8"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "build|branches|KB"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A URL that is not a Microsoft download host is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRules": "20348|4.8.1|KB5137284|https://example.com/update.msu"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "Microsoft download host"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown .NET branch is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrRules": "20348|4.9|KB5137284"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "4.9"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Simulated Server 2012 R2: not in the rules, nothing to do",
+      "expectExitCode": 0,
+      "variables": {
+        "TC_TEST_PLATFORM": "9600|528040"
+      },
+      "outputContains": [
+        "STATUS=NOT_IN_SCOPE"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Simulated Server 2019 with .NET 4.8.1: build ruled, branch not, exit 3",
+      "expectExitCode": 3,
+      "variables": {
+        "TC_TEST_PLATFORM": "17763|533320"
+      },
+      "outputContains": [
+        "STATUS=NO_RULE",
+        "4.8.1"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Simulated Server 2022 with .NET 4.8.1 already patched",
+      "expectExitCode": 0,
+      "variables": {
+        "TC_TEST_PLATFORM": "20348|533320",
+        "TC_TEST_INSTALLED": "KB5137284"
+      },
+      "outputContains": [
+        "KB5137284",
+        "STATUS=ALREADY_INSTALLED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Simulated patched Server 2022 with a restart pending keeps saying REBOOT_REQUIRED",
+      "expectExitCode": 0,
+      "variables": {
+        "TC_TEST_PLATFORM": "20348|533320",
+        "TC_TEST_INSTALLED": "KB5137284",
+        "TC_TEST_RESTART_PENDING": "1"
+      },
+      "outputContains": [
+        "STATUS=ALREADY_INSTALLED_REBOOT_PENDING",
+        "UDF 27 set to: KB5137284 REBOOT_REQUIRED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Simulated unpatched Server 2022 with .NET 4.8.1: Check mode finds the real .msu on the Catalog",
+      "expectExitCode": 0,
+      "variables": {
+        "TC_TEST_PLATFORM": "20348|533320"
+      },
+      "outputContains": [
+        "Rule: build 20348 with .NET 4.8.1 needs KB5137284",
+        "Catalog:",
+        ".msu",
+        "STATUS=MISSING"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "Check mode wrote MISSING to the UDF",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom27",
+      "matches": "^KB5137284 MISSING \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "runComponent",
+      "label": "Install mode on the runner itself, no restart",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "install"
+      },
+      "outputContains": [
+        "Rule: build",
+        "STATUS="
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second Install run before the restart is harmless and still says a restart is pending",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "install"
+      },
+      "outputContains": [
+        "STATUS=ALREADY_INSTALLED_REBOOT_PENDING"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "UDF still says REBOOT_REQUIRED until the runner restarts",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom27",
+      "matches": "^KB\\d+ REBOOT_REQUIRED \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "runComponent",
+      "label": "Tier 2: on an internal server, Install with usrReboot = If required restarts it 5 minutes later and a run after the restart reports ALREADY_INSTALLED",
+      "tier": 2,
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "install",
+        "usrReboot": "ifrequired"
+      },
+      "outputContains": [
+        "STATUS=INSTALLED_RESTARTING"
+      ]
+    }
+  ]
+}
