@@ -55,6 +55,12 @@ Automation → Components → New Component.
 Paste the whole of `ubuntu-pro-attach-subscription-lin.sh` as the script body,
 then add the input variable below.
 
+**Then select the site variable in the component.** In the component's
+Variables section, under **Global & Site**, select `UbuntuProToken`. Datto
+passes a site variable to a job only if the component selects it by name. An
+import does not carry this selection, so do it after every import. Without it
+the run exits 2 saying the variable is missing, even though the site has it.
+
 ### The site variable
 
 On each site that has a subscription: the site's **Settings** → Variables →
@@ -132,12 +138,12 @@ Never a customer first.
 
 ## Open questions
 
-- **Does the site variable reach the script with no input variable of that
-  name?** Datto's help says a site variable "is passed to a job or monitor
-  only if a variable with that name is selected in the component". What
-  "selected" means for a script component is not established here. If the
-  first run on an internal device exits 2 with the site variable set, that is
-  the cause; record what fixed it here.
+- The site variable did not reach the script until it was selected in the
+  component (first run on a device, 2026-12-10: exit 2 with the site variable
+  set). Whether selecting it under Global & Site fixes that is Datto's
+  documented behaviour, not yet confirmed here by a run.
+- Whether `component.json` and a built export can carry the Global & Site
+  selection, so an import needs no hand step.
 - Whether Datto hides a masked variable's value in job output. This component
   does not print it either way.
 - Component `Level` is 5 here; Level is not standardised yet.
