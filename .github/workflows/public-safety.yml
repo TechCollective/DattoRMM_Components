@@ -45,3 +45,14 @@ jobs:
       - name: Addresses and domains
         if: ${{ !cancelled() }}  # report these even when the secret scan failed
         run: python3 tools/check-public-safety.py
+
+      # Not a safety check, but it reads the same commits: a closing keyword in
+      # a commit message closes its issue on merge, whatever the pull request
+      # body says. The range starts at the base branch, not the event's base
+      # sha, so commits already on main are never read.
+      - name: Commit messages
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 tools/check-commit-messages.py "origin/$BASE_REF..$HEAD_SHA"
