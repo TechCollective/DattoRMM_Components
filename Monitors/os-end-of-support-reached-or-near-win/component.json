@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "OS - End Of Support Reached Or Near [Win]",
+    "category": "monitors",
+    "description": "Alerts when Windows is past its end of support or within the warning window of it; an activated ESU year extends the date. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/os-end-of-support-reached-or-near-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "os-end-of-support-reached-or-near-win.ps1",
+  "variables": [
+    {
+      "name": "usrWarningDays",
+      "type": "string",
+      "direction": "false",
+      "description": "Days before the end of support that the alert starts. A whole number, 0-3650. Default 90.",
+      "defaultVal": "90"
+    },
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. OS_END_OF_SUPPORT_REACHED. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
