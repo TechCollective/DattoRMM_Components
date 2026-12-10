@@ -1,0 +1,65 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Runs the monitor as SYSTEM on the runner, then against two real BitLocker drives planted on VHDs: X: XTS-AES-128 and Y: XTS-AES-256. Only the 128-bit drive is a finding, naming the drive and the method; it can be accepted, and an unknown finding ID is refused.",
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "Baseline: no BitLocker drive is a finding",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=0 findings"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Two encrypted drives are planted: X: XTS-AES-128, Y: XTS-AES-256",
+      "script": "tests/plant-volumes.ps1",
+      "timeoutSeconds": 600,
+      "outputContains": [
+        "volumes planted"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Only the 128-bit drive is reported, by drive and method, with a diagnostic line",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=1 finding: BITLOCKER_NOT_AES_256 (X: XTS-AES-128, baseline AES-256 or XTS-AES-256)",
+        "<-Start Diagnostic->",
+        "BITLOCKER_NOT_AES_256: Encrypted drives not using a 256-bit method: X: XTS-AES-128."
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Accepted (any case, spaces): healthy, and the result names it",
+      "expectExitCode": 0,
+      "variables": {
+        "usrAcceptedFindings": " bitlocker_not_aes_256 "
+      },
+      "outputContains": [
+        "STATUS=0 findings (accepted: BITLOCKER_NOT_AES_256)"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "An unknown finding ID is refused, listing the real one",
+      "expectExitCode": 1,
+      "variables": {
+        "usrAcceptedFindings": "BITLOCKER"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: usrAcceptedFindings names an unknown finding 'BITLOCKER'; the findings are: BITLOCKER_NOT_AES_256"
+      ]
+    }
+  ]
+}
