@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "BitLocker - Drive Not Encrypted Or No Recovery Key [Win]",
+    "category": "monitors",
+    "description": "Alerts when a fixed drive is not fully encrypted by BitLocker, or is encrypted with no recovery key. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/bitlocker-drive-not-encrypted-or-no-recovery-key-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "bitlocker-drive-not-encrypted-or-no-recovery-key-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. BITLOCKER_NO_RECOVERY_KEY. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}

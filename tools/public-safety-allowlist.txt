@@ -10,6 +10,8 @@ python.org                  # Python downloads, in the IAP Connect README
 gnu.org                     # the GPL text, and a bash tarball in the Docker images test
 fsf.org                     # the FSF address in the GPL text
 microsoft.com               # Microsoft docs links, and the PowerShell image tools/check.sh uses
+windowsupdate.com           # Microsoft's update download host, in the .NET Framework security update script
+asp.net                     # the ASP.NET product name, in the .NET Framework security update README
 google.com                  # Google Cloud CLI downloads and docs
 ui.com                     # Ubiquiti UniFi downloads and API
 ubnt.com                    # Ubiquiti firmware downloads
@@ -31,3 +33,7 @@ system.io                   # the .NET namespace in PowerShell
 installer.link              # a field of the Adoptium API response, read in PowerShell
 tc.check.software           # a Docker label name read by the Docker - Services Not Responding monitor, not a domain
 docker.io                   # the Debian and Ubuntu package name for Docker, in docs/docker.md; also Docker Hub, a vendor domain
+ubuntu.com                  # Canonical release dates, linked from the OS end-of-support monitor README
+debian.org                  # Debian release and LTS dates, linked from the OS end-of-support monitor README
+apple.com                   # Apple security releases page, linked from the OS end-of-support monitor README
+r.build                     # a PowerShell property ($r.Build) in the .NET Framework security update script, not a domain

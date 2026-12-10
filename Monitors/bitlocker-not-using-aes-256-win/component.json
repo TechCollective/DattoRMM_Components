@@ -1,0 +1,23 @@
+{
+  "general": {
+    "name": "BitLocker - Not Using AES-256 [Win]",
+    "category": "monitors",
+    "description": "Alerts when a BitLocker-encrypted drive uses a method weaker than AES-256, such as the XTS-AES-128 default. Read-only; a failed check also alerts.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/bitlocker-not-using-aes-256-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "60",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "bitlocker-not-using-aes-256-win.ps1",
+  "variables": [
+    {
+      "name": "usrAcceptedFindings",
+      "type": "string",
+      "direction": "false",
+      "description": "Comma-separated finding IDs this site has agreed to keep, e.g. BITLOCKER_NOT_AES_256. They are not reported. An unknown ID is refused.",
+      "defaultVal": ""
+    }
+  ]
+}
