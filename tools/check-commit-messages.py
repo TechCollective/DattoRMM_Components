@@ -27,7 +27,7 @@ CLOSING = re.compile(
 
 
 def closing_lines(message: str) -> list:
-    return [line.strip() for line in message.splitlines() if CLOSING.search(line)]
+    return [line.strip() for line in message.splitlines() if CLOSING.findall(line)]
 
 
 def main() -> int:
