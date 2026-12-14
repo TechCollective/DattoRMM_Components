@@ -1,0 +1,376 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "With the real needrestart package installed on the runner, proves: bad input is refused, including text that would break out of the Perl pattern; a host without needrestart is left untouched; Report changes nothing; Apply writes one root-owned 644 file that needrestart's own config still loads with, whose patterns exclude the real unit names and no others; a second run is a no-op; a changed list replaces the file; a file someone else wrote is neither replaced nor removed; Remove deletes it and is harmless twice.",
+  "variables": {},
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrMode='delete'",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed",
+        "usrMode must be apply, report or remove",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "delete"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrServices=''",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed",
+        "usrServices is empty",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrServices": ""
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrServices='docker;reboot'",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed",
+        "is not a service name",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrServices": "docker;reboot"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrServices='ssh)} = 1; system(q(id'",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed",
+        "is not a service name",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrServices": "ssh)} = 1; system(q(id"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrServices='.*'",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed",
+        "is not a service name",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrServices": ".*"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Start from a host without needrestart (a runner that ships it has it purged)",
+      "outputContains": [
+        "no needrestart"
+      ],
+      "run": "export DEBIAN_FRONTEND=noninteractive; if command -v needrestart >/dev/null || [ -e /etc/needrestart ]; then apt-get purge -y -qq needrestart >/dev/null 2>&1; rm -rf /etc/needrestart; fi; command -v needrestart >/dev/null || [ -e /etc/needrestart ] || echo 'no needrestart'",
+      "timeoutSeconds": 180
+    },
+    {
+      "type": "runComponent",
+      "label": "needrestart not installed: nothing to do",
+      "expectExitCode": 0,
+      "outputContains": [
+        "needrestart is not installed on this host; nothing to do.",
+        "STATUS=NOT_INSTALLED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was created",
+      "outputContains": [
+        "nothing created"
+      ],
+      "run": "[ ! -e /etc/needrestart ] && echo 'nothing created'",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "Install the real needrestart",
+      "outputContains": [
+        "installed"
+      ],
+      "run": "export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null; apt-get install -y -qq --no-install-recommends needrestart >/dev/null 2>&1; command -v needrestart >/dev/null && echo installed",
+      "timeoutSeconds": 300
+    },
+    {
+      "type": "runComponent",
+      "label": "Report: says what Apply would do",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Report only, nothing changed: Apply would write /etc/needrestart/conf.d/50-tc-no-auto-restart.conf.",
+        "STATUS=REPORT"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "report"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...and wrote nothing",
+      "outputContains": [
+        "no file"
+      ],
+      "run": "[ ! -e /etc/needrestart/conf.d/50-tc-no-auto-restart.conf ] && echo 'no file'",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "Apply: writes the file",
+      "expectExitCode": 0,
+      "outputContains": [
+        "needrestart will leave 6 service prefix(es) alone: wrote /etc/needrestart/conf.d/50-tc-no-auto-restart.conf.",
+        "uosserver docker containerd podman cagent wg-quick@",
+        "STATUS=APPLIED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...root-owned, mode 644, no temporary file left",
+      "outputContains": [
+        "0:0:644",
+        "1 file"
+      ],
+      "run": "stat -c %u:%g:%a /etc/needrestart/conf.d/50-tc-no-auto-restart.conf; echo \"$(ls -A /etc/needrestart/conf.d | grep -c tc-no-auto-restart) file\"",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "...needrestart's own config still loads with it, and its patterns exclude the real unit names",
+      "outputContains": [
+        "uosserver.service: excluded",
+        "uosserver-updater.service: excluded",
+        "docker.service: excluded",
+        "containerd.service: excluded",
+        "cagent.service: excluded",
+        "wg-quick@wg0.service: excluded",
+        "nginx.service: NOT excluded",
+        "dockerx-not.service: excluded"
+      ],
+      "run": "perl -e 'our %nrconf; for my $f (\"/etc/needrestart/needrestart.conf\", glob(\"/etc/needrestart/conf.d/*.conf\")) { do $f; die \"$f: $@\" if $@ } my $rc = $nrconf{override_rc}; for my $u (@ARGV) { my ($hit) = grep { $u =~ /$_/ && $rc->{$_} == 0 } keys %$rc; print \"$u: \", ($hit ? \"excluded\" : \"NOT excluded\"), \"\\n\" }' uosserver.service uosserver-updater.service docker.service containerd.service cagent.service wg-quick@wg0.service nginx.service dockerx-not.service",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "...and the UniFi OS Server monitor's test for the exclusion is met: a line that names uosserver and sets it to 0",
+      "outputContains": [
+        "met"
+      ],
+      "run": "grep -q '^\\$nrconf{override_rc}{qr(^uosserver)} = 0;$' /etc/needrestart/conf.d/50-tc-no-auto-restart.conf && echo met",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "A second run changes nothing",
+      "expectExitCode": 0,
+      "outputContains": [
+        "already excludes these 6 service prefix(es); nothing changed.",
+        "STATUS=UNCHANGED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Report after Apply with the same list: nothing to do",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UNCHANGED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "report"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "A different list replaces the file; commas work; dots are escaped",
+      "expectExitCode": 0,
+      "outputContains": [
+        "needrestart will leave 2 service prefix(es) alone: replaced /etc/needrestart/conf.d/50-tc-no-auto-restart.conf.",
+        "STATUS=APPLIED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrServices": "uosserver,my.app"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...the dot matches only a dot, and containerd is no longer excluded",
+      "outputContains": [
+        "my.app.service: excluded",
+        "myXapp.service: NOT excluded",
+        "containerd.service: NOT excluded",
+        "uosserver.service: excluded"
+      ],
+      "run": "perl -e 'our %nrconf; for my $f (\"/etc/needrestart/needrestart.conf\", glob(\"/etc/needrestart/conf.d/*.conf\")) { do $f; die \"$f: $@\" if $@ } my $rc = $nrconf{override_rc}; for my $u (@ARGV) { my ($hit) = grep { $u =~ /$_/ && $rc->{$_} == 0 } keys %$rc; print \"$u: \", ($hit ? \"excluded\" : \"NOT excluded\"), \"\\n\" }' my.app.service myXapp.service containerd.service uosserver.service",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "Someone else's file at that path (no marker)",
+      "outputContains": [
+        "planted"
+      ],
+      "run": "printf '# hand-written\\n' >/etc/needrestart/conf.d/50-tc-no-auto-restart.conf && echo planted",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "A file this component did not write is refused, on Apply",
+      "expectExitCode": 1,
+      "outputContains": [
+        "/etc/needrestart/conf.d/50-tc-no-auto-restart.conf exists and was not written by this component",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "...and on Remove",
+      "expectExitCode": 1,
+      "outputContains": [
+        "was not written by this component",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "remove"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...and is untouched; then removed by hand",
+      "outputContains": [
+        "# hand-written"
+      ],
+      "run": "cat /etc/needrestart/conf.d/50-tc-no-auto-restart.conf; rm -f /etc/needrestart/conf.d/50-tc-no-auto-restart.conf",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "Apply again",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=APPLIED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Remove deletes the file",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Removed /etc/needrestart/conf.d/50-tc-no-auto-restart.conf.",
+        "STATUS=REMOVED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "remove"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...it is gone",
+      "outputContains": [
+        "gone"
+      ],
+      "run": "[ ! -e /etc/needrestart/conf.d/50-tc-no-auto-restart.conf ] && echo gone",
+      "timeoutSeconds": 60
+    },
+    {
+      "type": "runComponent",
+      "label": "Remove again: nothing to remove",
+      "expectExitCode": 0,
+      "outputContains": [
+        "is not there; nothing to remove.",
+        "STATUS=REMOVED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrMode": "remove"
+      }
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On a real host after Apply: 'needrestart -r l' following a library upgrade does not list the excluded services for restart, and the UniFi OS Server monitor stops reporting needrestart drift",
+      "run": "true"
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On a real host: the Datto agent's service name starts with cagent (systemctl list-units | grep -i cag)",
+      "run": "true"
+    }
+  ]
+}

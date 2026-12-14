@@ -1,0 +1,44 @@
+{
+  "general": {
+    "name": "needrestart - Configure Service Restart Exclusions [Lin]",
+    "category": "scripts",
+    "description": "Writes one needrestart config file so it does not restart the listed services on its own after a library upgrade. Changes nothing else.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/needrestart-configure-service-restart-exclusions-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "needrestart-configure-service-restart-exclusions-lin.sh",
+  "variables": [
+    {
+      "name": "usrMode",
+      "type": "map",
+      "direction": "false",
+      "description": "Apply writes the file. Report says what Apply would do and changes nothing. Remove deletes the file this component wrote.",
+      "defaultVal": "Apply",
+      "options": [
+        {
+          "name": "Apply",
+          "value": "apply"
+        },
+        {
+          "name": "Report",
+          "value": "report"
+        },
+        {
+          "name": "Remove",
+          "value": "remove"
+        }
+      ]
+    },
+    {
+      "name": "usrServices",
+      "type": "string",
+      "direction": "false",
+      "description": "Service name prefixes needrestart must not restart on its own, separated by spaces or commas. Each keeps old libraries until its next restart.",
+      "defaultVal": "uosserver docker containerd podman cagent wg-quick@"
+    }
+  ]
+}
