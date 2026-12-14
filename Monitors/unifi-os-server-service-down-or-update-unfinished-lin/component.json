@@ -3,11 +3,11 @@
     "name": "UniFi OS Server - Service Down or Update Unfinished [Lin]",
     "category": "monitors",
     "description": "Alerts when UniFi OS Server stops serving, and says when an update looks unfinished. Changes nothing but its own state file.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/unifi-os-server-service-down-or-update-unfinished-lin",
-    "uid": "",
+    "uid": "f593ea76-ceb9-4109-a971-0fe65c7ddf62",
     "hash": "",
     "version": "1",
     "timeout": "120",
-    "securityLevel": "1",
+    "securityLevel": "5",
     "installType": "unix"
   },
   "body": "unifi-os-server-service-down-or-update-unfinished-lin.sh",
