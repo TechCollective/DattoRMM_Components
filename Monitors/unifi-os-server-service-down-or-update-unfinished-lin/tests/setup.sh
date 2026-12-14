@@ -36,7 +36,7 @@ case "\$*" in
 *)
 	case "\${tcTestUnit:-active}" in
 	absent)   printf 'LoadState=not-found\nActiveState=inactive\nUnitFileState=\nActiveEnterTimestamp=\nInactiveEnterTimestamp=\n' ;;
-	inactive) printf 'LoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\nActiveEnterTimestamp=@%s\nInactiveEnterTimestamp=@%s\n' "\$((now - 90000))" "\$((now - 7500))" ;;
+	inactive) printf 'LoadState=loaded\nActiveState=inactive\nUnitFileState=enabled\nActiveEnterTimestamp=@%s\nActiveExitTimestamp=@%s\nInactiveEnterTimestamp=@%s\n' "\$((now - 90000))" "\$((now - 7500))" "\$((now - 7500))" ;;
 	disabled) printf 'LoadState=loaded\nActiveState=inactive\nUnitFileState=disabled\nActiveEnterTimestamp=\nInactiveEnterTimestamp=\n' ;;
 	*)        printf 'LoadState=loaded\nActiveState=active\nUnitFileState=enabled\nActiveEnterTimestamp=@%s\nInactiveEnterTimestamp=\n' "\$((now - 90000))" ;;
 	esac ;;
@@ -85,5 +85,5 @@ id uosserver >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/s
 mkdir -p /etc/needrestart/conf.d
 # shellcheck disable=SC2016  # Perl, written as it is: $nrconf must not expand
 printf '# tc-test\n$nrconf{override_rc}{qr(^uosserver)} = 0;\n' >/etc/needrestart/conf.d/tc-test-uosserver.conf
-rm -rf /var/lib/tc-unifi-os-server /tmp/next-uos-installer /usr/local/bin/uosserver
+rm -rf /var/lib/tc-unifi-os-server /tmp/next-uos-installer /usr/local/bin/uosserver /etc/systemd/system/uosserver-tc-test.service
 echo "stand-ins ready: $(grep -l tc-test-shim /usr/local/sbin/* | xargs -n1 basename | sort | tr '\n' ' ')"

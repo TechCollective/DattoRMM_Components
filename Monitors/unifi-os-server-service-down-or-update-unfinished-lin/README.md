@@ -161,7 +161,7 @@ Automation → Components → New Component, or import the `.cpt` CI builds.
 | Script type | Shell (Unix) |
 | Target OS | Linux |
 | Level | *not standardised — decide at save time.* `component.json` carries the scaffold's `1` |
-| Timeout | 120 seconds. The slowest run ends inside 85 |
+| Timeout | 120 seconds. The slowest run ends inside 105 |
 | Attachments | None |
 | Monitor interval | 15 minutes suggested. With `usrConsecutive` 2, an outage then alerts 15 to 30 minutes after it starts. An interval longer than 6 hours can never reach a second run in a row |
 
@@ -250,6 +250,10 @@ Never a customer first.
   (`.State.Status`, `.State.Health.Status`, `.Created`) were checked against
   the source of podman 4.9.3, the version Ubuntu 24.04 ships, not against a
   running server. The update clues come from one incident.
+- **`/run/user/<uid>` missing is untested.** If the `uosserver` user has no
+  runtime directory while the service is stopped, podman may refuse to answer,
+  and the alert would read `Check could not run` where it should read `not
+  serving`. Either way it alerts.
 - **A disabled, stopped service is treated as turned off on purpose.** If an
   interrupted update ever left the unit disabled, this monitor would stay
   quiet. In the incident it stayed enabled.

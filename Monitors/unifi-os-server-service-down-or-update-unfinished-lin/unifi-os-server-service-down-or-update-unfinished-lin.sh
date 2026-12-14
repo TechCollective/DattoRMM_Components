@@ -80,7 +80,8 @@ CONTAINER=uosserver
 RUN_AS=uosserver
 # Seconds one systemctl call and one podman call may take. With two of each
 # (four systemctl calls on a systemd older than 247) and a ping of at most
-# usrProbeTimeout + 3 (13) seconds, the slowest run ends inside 85 seconds.
+# usrProbeTimeout + 3 (13) seconds, and the seconds timeout -k allows a command
+# that ignores TERM, the slowest run ends inside 105 seconds.
 SYSTEMCTL_TIMEOUT=10
 PODMAN_TIMEOUT=15
 # A saved failure count older than this is not continued: runs with hours
@@ -152,7 +153,7 @@ fi
 # out, and a host that old still learns it has no UniFi OS Server.
 unit_show() {  # unit
     local out rc
-    set -- "$1" -p LoadState -p ActiveState -p UnitFileState -p ActiveEnterTimestamp -p InactiveEnterTimestamp
+    set -- "$1" -p LoadState -p ActiveState -p UnitFileState -p ActiveEnterTimestamp -p ActiveExitTimestamp -p InactiveEnterTimestamp
     out="$(timeout -k 2 "$SYSTEMCTL_TIMEOUT" systemctl show --timestamp=unix "$@" 2>/dev/null)"; rc=$?
     case "$rc" in
         0|124|137) ;;
@@ -204,6 +205,7 @@ FAILS=()
 DOWN_SINCE=""
 if [ "$SVC_ACTIVE" != active ]; then
     DOWN_SINCE="$(epoch_of "$(prop "$SVC" InactiveEnterTimestamp)")"
+    [ -n "$DOWN_SINCE" ] || DOWN_SINCE="$(epoch_of "$(prop "$SVC" ActiveExitTimestamp)")"
     if [ -n "$DOWN_SINCE" ]; then
         FAILS+=("$UNIT is ${SVC_ACTIVE:-in an unknown state}, for $(span "$((NOW - DOWN_SINCE))")")
     else
@@ -423,18 +425,24 @@ if [ "$streak" -lt "$NEED" ] && [ "$NR_ALERT" -eq 0 ]; then
 fi
 
 runs="$streak runs"; [ "$streak" -eq 1 ] && runs="1 run"
-diag "UniFi OS Server is not serving: failing for $runs in a row. A failure alerts after $NEED run(s) in a row."
+if [ "$streak" -lt "$NEED" ]; then
+    # Only needrestart alerts; the failure itself is still inside its count.
+    nr_diag
+    diag ""
+    diag "UniFi OS Server is also not serving (failing run $streak of $NEED, not yet alerting on its own):"
+else
+    diag "UniFi OS Server is not serving: failing for $runs in a row. A failure alerts after $NEED run(s) in a row."
+fi
 for f in "${FAILS[@]}"; do diag "  - $f"; done
 if [ "${#CLUES[@]}" -gt 0 ]; then
     diag ""
     diag "An update looks unfinished: do not just restart the service; see the README."
     for f in "${CLUES[@]}"; do diag "  - $f"; done
 fi
-if [ -n "$NR_NOTE" ]; then diag ""; nr_diag; fi
+if [ -n "$NR_NOTE" ] && [ "$streak" -ge "$NEED" ]; then diag ""; nr_diag; fi
 diag ""
 diag "This monitor changed nothing on the host. README: $README"
 if [ "$streak" -lt "$NEED" ]; then
-    # Only needrestart alerts; the failure itself is still inside its count.
     emit 1 "${NR_NOTE}; UniFi OS Server is not serving (failing run $streak of $NEED): ${what}${unfinished}${STATE_NOTE}"
 fi
 emit 1 "UniFi OS Server is not serving, $runs in a row: ${what}${unfinished}${NOTES}"

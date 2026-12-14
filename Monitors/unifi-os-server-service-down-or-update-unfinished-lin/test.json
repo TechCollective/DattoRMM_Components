@@ -253,12 +253,12 @@
     },
     {
       "type": "command",
-      "label": "Plant two update clues: a host binary newer than the container, and /tmp/next-uos-installer",
+      "label": "Plant update clues: a host binary and a unit file newer than the container, and /tmp/next-uos-installer",
       "outputContains": [
         "planted"
       ],
       "timeoutSeconds": 60,
-      "run": "touch /usr/local/bin/uosserver && mkdir /tmp/next-uos-installer && echo planted"
+      "run": "mkdir -p /etc/systemd/system && touch /usr/local/bin/uosserver /etc/systemd/system/uosserver-tc-test.service && mkdir /tmp/next-uos-installer && echo planted"
     },
     {
       "type": "runComponent",
@@ -269,7 +269,9 @@
         "an update looks unfinished: do not just restart the service",
         "<-Start Diagnostic->",
         "An update looks unfinished: do not just restart the service; see the README.",
+        "2 host file(s) are newer than the container",
         "/usr/local/bin/uosserver",
+        "/etc/systemd/system/uosserver-tc-test.service",
         "/tmp/next-uos-installer is present",
         "uosserver-updater.service became active"
       ],
@@ -305,7 +307,7 @@
         "removed"
       ],
       "timeoutSeconds": 60,
-      "run": "rm -rf /usr/local/bin/uosserver /tmp/next-uos-installer && echo removed"
+      "run": "rm -rf /usr/local/bin/uosserver /etc/systemd/system/uosserver-tc-test.service /tmp/next-uos-installer && echo removed"
     },
     {
       "type": "runComponent",
@@ -528,12 +530,68 @@
     },
     {
       "type": "command",
+      "label": "A needrestart line that says to restart uosserver (= 1) is not an exclusion",
+      "outputContains": [
+        "set to 1"
+      ],
+      "timeoutSeconds": 60,
+      "run": "sed -i 's/^#\\$nrconf\\(.*\\)= 0;/$nrconf\\1= 1;/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^\\$nrconf.*= 1;' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo 'set to 1'"
+    },
+    {
+      "type": "runComponent",
+      "label": "so it is still named",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A failure inside its count with needrestart on Alert: exit 1, and the diagnostic leads with needrestart",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services; UniFi OS Server is not serving (failing run 1 of 2)",
+        "UniFi OS Server is also not serving (failing run 1 of 2, not yet alerting on its own)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused",
+        "usrNeedrestartAction": "alert"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Healthy again",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
       "label": "needrestart told to leave uosserver alone again",
       "outputContains": [
         "restored"
       ],
       "timeoutSeconds": 60,
-      "run": "sed -i 's/^#\\$nrconf/$nrconf/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^\\$nrconf' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo restored"
+      "run": "sed -i 's/= 1;/= 0;/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^\\$nrconf' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo restored"
     },
     {
       "type": "runComponent",
