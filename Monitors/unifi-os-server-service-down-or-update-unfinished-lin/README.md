@@ -119,14 +119,30 @@ service puts old container code on top of migrated data and new host tooling.
 At best it does not start; at worst it starts and writes to data it does not
 understand.
 
-**What to do instead.** Leave the service stopped. Recovery means finishing
-the update on purpose: a person reads the diagnostic, checks there is a backup,
-and completes the vendor's update for the version it was moving to. That is a
-separate, deliberate step. This monitor does none of it, and this README does
-not give a procedure, because none has been validated here yet. A separate
-component,
-[UniFi OS Server - Restart or Finish Interrupted Update [Lin]](../../Scripts/unifi-os-server-restart-or-finish-interrupted-update-lin/README.md),
-asks UniFi's own updater to run the update again; it is Not Validated too.
+**What to do instead.** Leave the service stopped and finish the update on
+purpose. This worked once, on 2026-12-14, on the host whose 5.x → 6.0 update
+had been interrupted; it is one run, not a validated procedure:
+
+1. Take a VM snapshot.
+2. Put the needrestart exclusion below in place, and check no apt or dpkg run
+   is active.
+3. Work inside `tmux` or `screen`, so a dropped connection cannot stop the
+   installer partway.
+4. As root, run the installer the update left behind, forced:
+   `/tmp/next-uos-installer --force-install`. It removed the old container and
+   image, created a new container on the new image with the same
+   `uosserver_*` volumes, and started the service.
+5. Check: as the `uosserver` user, `podman ps -a` shows a new container on a
+   new image, and this monitor goes healthy.
+
+**Why asking the updater again does not work.** Writing
+`update:/tmp/next-uos-installer` to the updater's socket
+(`/run/uosserver-updater.sock`) does make it run the installer, with no
+trailing newline needed. But the interrupted update had already installed the
+new host binaries, so the installer stops with `Version matches the installed
+version. Use --force-install to override.`, and the socket cannot pass that
+flag. A heal component built on the socket was tried on that host and removed
+for this reason (issue #206). This monitor still changes nothing.
 
 ## Prevention: needrestart
 
