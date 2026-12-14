@@ -171,14 +171,15 @@ URL="https://127.0.0.1:${PING_PORT}/api/ping"
 
 # Sets FAILS (why it is not serving; empty when it is), CLUES (marks of an
 # interrupted update), C_CREATED (when the container was created) and
-# LOOK_ERR (set when systemctl or podman could not be asked).
+# LOOK_ERR (set when systemctl or podman could not be asked) and UNIT_ACTIVE.
 look() {
     local now svc active rc c_id facts c_status c_health code f m newer list upd upd_since down_since=""
-    FAILS=(); CLUES=(); C_CREATED=""; LOOK_ERR=""
+    FAILS=(); CLUES=(); C_CREATED=""; LOOK_ERR=""; UNIT_ACTIVE=0
     now="$(date +%s)"
 
     svc="$(unit_show "$UNIT")" || LOOK_ERR="systemctl could not be asked about $UNIT"
     active="$(prop "$svc" ActiveState)"
+    [ "$active" = active ] && UNIT_ACTIVE=1
     if [ "$active" != active ]; then
         down_since="$(epoch_of "$(prop "$svc" InactiveEnterTimestamp)")"
         [ -n "$down_since" ] || down_since="$(epoch_of "$(prop "$svc" ActiveExitTimestamp)")"
@@ -410,6 +411,7 @@ wait_serving() {
 
 if [ "${#CLUES[@]}" -eq 0 ]; then
     WAS="$(join "${FAILS[@]}")"
+    WAS_ACTIVE="$UNIT_ACTIVE"
     TRIED="Fix 1, a plain start: systemctl start $UNIT"
     OUT="$(timeout -k 5 120 systemctl start "$UNIT" 2>&1)"; rc=$?
     case "$rc" in
@@ -420,6 +422,11 @@ if [ "${#CLUES[@]}" -eq 0 ]; then
     esac
     if wait_serving; then
         say "Before: $WAS"
+        # Starting an active unit does nothing, so that recovery is not this component's.
+        if [ "$WAS_ACTIVE" -eq 1 ]; then
+            say "$UNIT was already active, so systemctl start changed nothing: the server came back by itself while this waited."
+            finish 0 SERVING "UniFi OS Server was not serving, with $UNIT already active; it is serving again after $(span "$(( $(date +%s) - START ))") without anything being changed."
+        fi
         say "No mark of an unfinished update was found, so the service was started: systemctl start $UNIT"
         finish 0 RESTARTED "UniFi OS Server was not serving; $UNIT was started and it is serving again after $(span "$(( $(date +%s) - START ))")."
     fi
@@ -569,7 +576,7 @@ if ! acked; then
     look
     install_running && handoff "The updater's journal did not show the request, but an install seems to be running ($BUSY). It was not sent again; watch it."
     say "The updater's journal did not show the request within $ACK_WAIT seconds; sent once more, with a newline."
-    T0="$(date +%s)"
+    # T0 stays the first send: if that one was taken late, its container still counts.
     OUT="$(send "$MSG"$'\n')" || say "Writing to $SOCK: exit $?: ${OUT:0:400}"
     if ! acked; then
         look

@@ -2,7 +2,7 @@
 # Remove what setup.sh and the steps put on the runner.
 pkill -f '^python3 /run/tc-test/listener.py$' || true
 pkill -f '^sleep 30[0-9]$' || true
-pkill -f '^/tmp/next-uos-installer ' || true
+pkill -f 'time.sleep\(30[0-9]\)' || true
 for t in systemctl podman curl journalctl needrestart; do
 	if grep -qs tc-test-shim "/usr/local/sbin/$t"; then rm -f "/usr/local/sbin/$t"; fi
 done

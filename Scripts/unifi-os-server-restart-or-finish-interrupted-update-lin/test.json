@@ -511,7 +511,7 @@
         "done"
       ],
       "timeoutSeconds": 60,
-      "run": "rm -f /tmp/next-uos-installer && cp \"$(command -v sleep)\" /tmp/next-uos-installer && echo done"
+      "run": "rm -f /tmp/next-uos-installer && head -c 4096 \"$(command -v bash)\" >/tmp/next-uos-installer && echo done"
     },
     {
       "type": "runComponent",
@@ -556,7 +556,7 @@
         "done"
       ],
       "timeoutSeconds": 60,
-      "run": "setsid /tmp/next-uos-installer 301 >/dev/null 2>&1 </dev/null & sleep 1 && echo done"
+      "run": "setsid /tmp/next-uos-installer -c 'import time; time.sleep(301)' >/dev/null 2>&1 </dev/null & sleep 1; pgrep -f 'time.sleep\\(301\\)' >/dev/null && echo done"
     },
     {
       "type": "runComponent",
@@ -592,7 +592,7 @@
         "done"
       ],
       "timeoutSeconds": 60,
-      "run": "pkill -f '^/tmp/next-uos-installer 301$'; cp /run/tc-test/updater.pid /run/tc-test/updater.pid.real; setsid bash -c 'sleep 302 & echo $$ >/run/tc-test/updater.pid; wait' >/dev/null 2>&1 </dev/null & sleep 1; echo done"
+      "run": "pkill -f 'time.sleep\\(301\\)'; cp /run/tc-test/updater.pid /run/tc-test/updater.pid.real; setsid bash -c 'sleep 302 & echo $$ >/run/tc-test/updater.pid; wait' >/dev/null 2>&1 </dev/null & sleep 1; echo done"
     },
     {
       "type": "runComponent",
@@ -661,7 +661,7 @@
         "done"
       ],
       "timeoutSeconds": 60,
-      "run": "pkill -f '^sleep 303$'; cp \"$(command -v sleep)\" /run/tc-test/apt-get && setsid /run/tc-test/apt-get 304 >/dev/null 2>&1 </dev/null & sleep 1; echo done"
+      "run": "pkill -f '^sleep 303$'; setsid bash -c \"exec -a apt-get python3 -c 'import time; time.sleep(304)'\" >/dev/null 2>&1 </dev/null & sleep 1; pgrep -f 'time.sleep\\(304\\)' >/dev/null && echo done"
     },
     {
       "type": "runComponent",
@@ -684,7 +684,7 @@
         "deaf"
       ],
       "timeoutSeconds": 60,
-      "run": "pkill -f '^/run/tc-test/apt-get 304$'; echo deaf >/run/tc-test/mode; cat /run/tc-test/mode"
+      "run": "pkill -f 'time.sleep\\(304\\)'; echo deaf >/run/tc-test/mode; cat /run/tc-test/mode"
     },
     {
       "type": "runComponent",
@@ -849,7 +849,7 @@
     },
     {
       "type": "runComponent",
-      "label": "needrestart able to restart uosserver services: said loudly, and it still proceeds",
+      "label": "needrestart able to restart uosserver services: said loudly in the output",
       "expectExitCode": 0,
       "outputContains": [
         "WARNING: needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services.",

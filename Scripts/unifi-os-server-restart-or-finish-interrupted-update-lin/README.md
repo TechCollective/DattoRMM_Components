@@ -205,7 +205,7 @@ The first line of output is the summary. The last is `STATUS=<keyword>`.
 
 | Exit | STATUS | Meaning |
 |---|---|---|
-| 0 | `SERVING` | Serving; nothing done. |
+| 0 | `SERVING` | Serving; nothing done. Also when it came back by itself during the wait. |
 | 0 | `NOT_INSTALLED` | No `uosserver.service` on this host; nothing done. |
 | 0 | `DISABLED` | The service is disabled or masked and not running; not started. |
 | 0 | `RESTARTED` | Fix 1: the service was started and the server serves. |
@@ -262,6 +262,19 @@ Never a customer first.
 - **Success needs the container re-created.** If an update could finish
   without re-creating the container, the run reports a hand-off although the
   server serves.
+- **Any `/tmp/next-uos-installer` counts as a mark of an update, whatever its
+  age** (the monitor's rule). If the vendor leaves the file behind after a
+  good update, a later plain outage goes to Fix 2, which runs that installer
+  again, and never to Fix 1. Whether the file is left behind is not known.
+- **The request can be sent twice.** If the updater takes the first message
+  but logs it more than 30 seconds later, and has not yet started the
+  installer, the second message (with a newline) is still sent.
+- **If podman cannot be asked, neither fix is tried.** That includes a
+  `uosserver` user with no `/run/user/<uid>`. It hands off, saying so.
+- **A unit that is active while the container or ping fails** gets
+  `systemctl start`, which does nothing to an active unit. If the server then
+  comes back, the run says it changed nothing (`STATUS=SERVING`); if not, it
+  hands off.
 - **The installer's contents are not verified**; see [Security](#security).
 - **apt detection is by process name and open lock files**, read from `/proc`.
   An apt run that starts a second after the check is not seen.
