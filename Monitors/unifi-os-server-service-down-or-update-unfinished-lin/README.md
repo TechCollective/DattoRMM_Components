@@ -123,8 +123,10 @@ understand.
 the update on purpose: a person reads the diagnostic, checks there is a backup,
 and completes the vendor's update for the version it was moving to. That is a
 separate, deliberate step. This monitor does none of it, and this README does
-not give a procedure, because none has been validated here yet. A component
-that repairs this automatically would be separate, later work.
+not give a procedure, because none has been validated here yet. A separate
+component,
+[UniFi OS Server - Restart or Finish Interrupted Update [Lin]](../../Scripts/unifi-os-server-restart-or-finish-interrupted-update-lin/README.md),
+asks UniFi's own updater to run the update again; it is Not Validated too.
 
 ## Prevention: needrestart
 

@@ -1,0 +1,891 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "A CI runner has no UniFi OS Server, so fake systemctl, podman, curl and journalctl stand first on the root PATH, a real uosserver user exists, and a listener on /run/uosserver-updater.sock records what it is sent and plays the updater. Proves: bad input is refused; serving, not installed and disabled change nothing; a held lock stops the run; Fix 1 starts the service (start, not restart), and a failed or unverified start is handed off without claiming a fix; every Fix 2 refusal (usrAllowFinishUpdate No, a symlinked, world-writable, wrongly owned, non-ELF or tiny installer, an install already running, apt or dpkg at work, the cooldown) sends nothing and starts nothing; an unacknowledged request is sent once more with a newline, then handed off; Fix 2 sends exactly update:/tmp/next-uos-installer and reports success only once the container is new and serving; a second run is a no-op.",
+  "variables": {
+    "usrWaitMinutes": "2",
+    "usrCooldownHours": "0"
+  },
+  "steps": [
+    {
+      "type": "command",
+      "label": "Stand-ins: fake systemctl, podman, curl, journalctl and needrestart on the root PATH, a uosserver user, a listener on the updater's socket",
+      "outputContains": [
+        "stand-ins ready: curl journalctl needrestart podman systemctl"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/setup.sh"
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrAllowFinishUpdate=maybe",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed: usrAllowFinishUpdate must be",
+        "got 'maybe'",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrAllowFinishUpdate": "maybe"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrWaitMinutes=1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed: usrWaitMinutes must be",
+        "got '1'",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrWaitMinutes": "1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrWaitMinutes=abc",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed: usrWaitMinutes must be",
+        "got 'abc'",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrWaitMinutes": "abc"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrCooldownHours=49",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed: usrCooldownHours must be",
+        "got '49'",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrCooldownHours": "49"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrPingPort=0",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Refused, nothing was changed: usrPingPort must be",
+        "got '0'",
+        "STATUS=REFUSED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrPingPort": "0"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "No uosserver.service: nothing to do",
+      "expectExitCode": 0,
+      "outputContains": [
+        "UniFi OS Server is not installed on this host; nothing to do.",
+        "STATUS=NOT_INSTALLED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "absent"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service disabled and not running: turned off on purpose, not started",
+      "expectExitCode": 0,
+      "outputContains": [
+        "turned off on purpose, so it was not started",
+        "STATUS=DISABLED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "disabled"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Serving: nothing to do",
+      "expectExitCode": 0,
+      "outputContains": [
+        "UniFi OS Server is serving (uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answers); nothing to do.",
+        "STATUS=SERVING"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "WARNING"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was started or sent, on any run so far",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "Another heal holds the lock",
+      "outputContains": [
+        "held"
+      ],
+      "timeoutSeconds": 60,
+      "run": "setsid flock /var/lib/tc-unifi-os-server/heal.lock sleep 300 >/dev/null 2>&1 </dev/null & sleep 1; echo held"
+    },
+    {
+      "type": "runComponent",
+      "label": "The lock is held: exit 1, another heal is running",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Another heal is running on this host; this run changed nothing.",
+        "STATUS=LOCKED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Release the lock; the server goes down, with no mark of an update",
+      "outputContains": [
+        "down"
+      ],
+      "timeoutSeconds": 60,
+      "run": "pkill -f '^sleep 300$'; echo down >/run/tc-test/state; cat /run/tc-test/state"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 1: not serving, no mark of an update: the service is started and it serves again",
+      "expectExitCode": 0,
+      "outputContains": [
+        "UniFi OS Server was not serving; uosserver.service was started and it is serving again after",
+        "STATUS=RESTARTED",
+        "Before: uosserver.service is inactive, for 2 h 5 min; container uosserver is exited; https://127.0.0.1:11443/api/ping gave no answer"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...with start, not restart, and nothing sent to the socket",
+      "outputContains": [
+        "start uosserver.service",
+        "only start"
+      ],
+      "timeoutSeconds": 60,
+      "run": "cat /run/tc-test/calls; [ \"$(cat /run/tc-test/calls)\" = 'start uosserver.service' ] && [ ! -s /run/tc-test/socket.log ] && echo 'only start'"
+    },
+    {
+      "type": "runComponent",
+      "label": "A second run after Fix 1 is a no-op",
+      "expectExitCode": 0,
+      "outputContains": [
+        "nothing to do.",
+        "STATUS=SERVING"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...it started nothing more; the server goes down again",
+      "outputContains": [
+        "one start",
+        "down"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ \"$(wc -l </run/tc-test/calls)\" = 1 ] && echo 'one start'; echo down >/run/tc-test/state; : >/run/tc-test/calls; cat /run/tc-test/state"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 1, systemctl start fails: handed off at once, with what it said",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in. systemctl start uosserver.service failed.",
+        "Job for uosserver.service failed",
+        "Tried: Fix 1, a plain start",
+        "No mark of an unfinished update.",
+        "STATUS=NOT_HEALED",
+        "uosserver-updater.service: the last 40 journal lines",
+        "uosserver.service: the last 40 journal lines"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestStart": "fails"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 1 times out: started, still not serving after usrWaitMinutes: handed off, no fix claimed",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in. uosserver.service was started, but the server was still not serving after 2 minutes.",
+        "Tried: Fix 1, a plain start",
+        "container uosserver is exited",
+        "STATUS=NOT_HEALED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=RESTARTED",
+        "serving again"
+      ],
+      "variables": {
+        "tcTestStart": "stuck"
+      }
+    },
+    {
+      "type": "command",
+      "label": "An update looks unfinished: /tmp/next-uos-installer is there",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: usrAllowFinishUpdate is No (and the service is not simply started)",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "usrAllowFinishUpdate is No",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ],
+      "variables": {
+        "usrAllowFinishUpdate": "no"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer is a symbolic link",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...made one",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "mv /tmp/next-uos-installer /tmp/tc-test-installer && ln -s /tmp/tc-test-installer /tmp/next-uos-installer && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: a symlinked installer",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "/tmp/next-uos-installer is a symbolic link",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer is writable by anyone",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...made so",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "chmod 777 /tmp/next-uos-installer && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: a world-writable installer",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "/tmp/next-uos-installer can be written by its group or by anyone (mode 777)",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer belongs to another user",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...made so",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "chown nobody /tmp/next-uos-installer && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: an installer not owned by uosserver or root",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "not by uosserver or root",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer is not an ELF program",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...made so",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "rm -f /tmp/next-uos-installer && printf '#!/bin/sh\\n' >/tmp/next-uos-installer && truncate -s 2M /tmp/next-uos-installer && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: a non-ELF installer",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "/tmp/next-uos-installer is not an ELF program",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer is too small",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...made so",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "rm -f /tmp/next-uos-installer && cp \"$(command -v sleep)\" /tmp/next-uos-installer && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: an installer too small to be one",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "too small to be an installer",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The installer is already running",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "command",
+      "label": "...started",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "setsid /tmp/next-uos-installer 301 >/dev/null 2>&1 </dev/null & sleep 1 && echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: an installer already running",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "is running /tmp/next-uos-installer); leave it to finish",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "Stop it; give the updater a child process instead",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "pkill -f '^/tmp/next-uos-installer 301$'; cp /run/tc-test/updater.pid /run/tc-test/updater.pid.real; setsid bash -c 'sleep 302 & echo $$ >/run/tc-test/updater.pid; wait' >/dev/null 2>&1 </dev/null & sleep 1; echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: the updater has a child process, so an install may be running",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "has a child process",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "Put the updater back; hold the dpkg frontend lock file open, as apt does",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "pkill -f '^sleep 302$'; mv /run/tc-test/updater.pid.real /run/tc-test/updater.pid; setsid flock /var/lib/dpkg/lock-frontend sleep 303 >/dev/null 2>&1 </dev/null & sleep 1; echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: an apt/dpkg run is in progress: exit 1, try again later",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed yet: an update looks unfinished, but an apt or dpkg run is in progress",
+        "holds a dpkg lock file open",
+        "Nothing was changed; try again later.",
+        "STATUS=TRY_LATER"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "Release it; a process named apt-get runs instead",
+      "outputContains": [
+        "done"
+      ],
+      "timeoutSeconds": 60,
+      "run": "pkill -f '^sleep 303$'; cp \"$(command -v sleep)\" /run/tc-test/apt-get && setsid /run/tc-test/apt-get 304 >/dev/null 2>&1 </dev/null & sleep 1; echo done"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: apt-get is running: try again later",
+      "expectExitCode": 1,
+      "outputContains": [
+        "apt-get is running",
+        "try again later.",
+        "STATUS=TRY_LATER"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Stop it; the listener turns deaf (takes messages, logs nothing)",
+      "outputContains": [
+        "deaf"
+      ],
+      "timeoutSeconds": 60,
+      "run": "pkill -f '^/run/tc-test/apt-get 304$'; echo deaf >/run/tc-test/mode; cat /run/tc-test/mode"
+    },
+    {
+      "type": "runComponent",
+      "label": "Socket not acknowledged: sent again once with a newline, then handed off",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in. The updater did not acknowledge the request to run the update again, with or without a newline.",
+        "sent once more, with a newline",
+        "Tried: Fix 2: wrote update:/tmp/next-uos-installer to /run/uosserver-updater.sock",
+        "STATUS=NOT_HEALED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...the socket got exactly two messages: without a newline, then with one",
+      "outputContains": [
+        "two messages"
+      ],
+      "timeoutSeconds": 60,
+      "run": "cat /run/tc-test/socket.log; [ \"$(cat /run/tc-test/socket.log)\" = \"$(printf \"'update:/tmp/next-uos-installer'\\n'update:/tmp/next-uos-installer\\\\\\\\n'\")\" ] && echo 'two messages'"
+    },
+    {
+      "type": "command",
+      "label": "...and the time of the request is recorded, root-only",
+      "outputContains": [
+        "0:0:700 0:0:600"
+      ],
+      "timeoutSeconds": 60,
+      "run": "echo \"$(stat -c %u:%g:%a /var/lib/tc-unifi-os-server) $(stat -c %u:%g:%a /var/lib/tc-unifi-os-server/heal-update-sent)\""
+    },
+    {
+      "type": "command",
+      "label": "Down again, the listener answering",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2 refused: the cooldown is active (the request was sent a minute ago)",
+      "expectExitCode": 1,
+      "outputContains": [
+        "Not healed: a technician needs to log in.",
+        "inside the cooldown of 6 hours",
+        "STATUS=NOT_HEALED",
+        "Tried: neither fix",
+        "/tmp/next-uos-installer is present"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "STATUS=UPDATE_FINISHED",
+        "STATUS=RESTARTED"
+      ],
+      "variables": {
+        "usrCooldownHours": "6"
+      }
+    },
+    {
+      "type": "command",
+      "label": "...and nothing was sent to the socket and nothing was started",
+      "outputContains": [
+        "nothing sent, nothing started"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -s /run/tc-test/socket.log ] && [ ! -s /run/tc-test/calls ] && echo 'nothing sent, nothing started'"
+    },
+    {
+      "type": "command",
+      "label": "The listener now wants the newline",
+      "outputContains": [
+        "newline"
+      ],
+      "timeoutSeconds": 60,
+      "run": "echo newline >/run/tc-test/mode; cat /run/tc-test/mode"
+    },
+    {
+      "type": "runComponent",
+      "label": "An updater that only takes the request with a newline: the second send works and the update finishes",
+      "expectExitCode": 0,
+      "outputContains": [
+        "The interrupted update was finished through the UniFi updater",
+        "sent once more, with a newline",
+        "STATUS=UPDATE_FINISHED"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Down again with an unfinished update, the listener answering the plain request",
+      "outputContains": [
+        "installer planted, server down"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/installer.sh"
+    },
+    {
+      "type": "runComponent",
+      "label": "Fix 2: the updater takes the request, the container is created again and it serves: finished, with the version and how long",
+      "expectExitCode": 0,
+      "outputContains": [
+        "The interrupted update was finished through the UniFi updater: UniFi OS Server is serving again on a new container, version 6.0.24, after",
+        "STATUS=UPDATE_FINISHED",
+        "Socket incoming: \"update:/tmp/next-uos-installer\"",
+        "Running new installer"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable",
+        "sent once more"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...the socket received exactly update:/tmp/next-uos-installer, once, and the service was never started by this component",
+      "outputContains": [
+        "exact"
+      ],
+      "timeoutSeconds": 60,
+      "run": "cat /run/tc-test/socket.log; [ \"$(cat /run/tc-test/socket.log)\" = \"'update:/tmp/next-uos-installer'\" ] && [ ! -s /run/tc-test/calls ] && echo exact"
+    },
+    {
+      "type": "runComponent",
+      "label": "A second run after success is a no-op",
+      "expectExitCode": 0,
+      "outputContains": [
+        "nothing to do.",
+        "STATUS=SERVING"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "...nothing more was sent",
+      "outputContains": [
+        "one message"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ \"$(wc -l </run/tc-test/socket.log)\" = 1 ] && [ ! -s /run/tc-test/calls ] && echo 'one message'"
+    },
+    {
+      "type": "command",
+      "label": "needrestart no longer told to leave uosserver alone",
+      "outputContains": [
+        "commented"
+      ],
+      "timeoutSeconds": 60,
+      "run": "sed -i 's/^\\$nrconf/#&/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^#\\$nrconf' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo commented"
+    },
+    {
+      "type": "runComponent",
+      "label": "needrestart able to restart uosserver services: said loudly, and it still proceeds",
+      "expectExitCode": 0,
+      "outputContains": [
+        "WARNING: needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services.",
+        "STATUS=SERVING"
+      ],
+      "outputNotContains": [
+        "stopped before it finished",
+        "unbound variable"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Clean up: stand-ins, listener and fixtures removed",
+      "outputContains": [
+        "cleaned up"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/cleanup.sh"
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On a real UniFi OS Server host with an interrupted update, after a VM snapshot: the framing the real socket takes (with or without a newline, stream or datagram) and that the updater's journal shows 'Socket incoming'",
+      "run": "true"
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On that host: the real installer finishes under the updater, the container is created again, and the server serves; uosserver version prints the new version",
+      "run": "true"
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On a real host with the service stopped and no update pending: Fix 1 starts it and it serves",
+      "run": "true"
+    }
+  ]
+}
