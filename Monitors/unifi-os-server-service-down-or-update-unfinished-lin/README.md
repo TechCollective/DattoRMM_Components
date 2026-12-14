@@ -17,9 +17,11 @@ update that was interrupted, because a plain restart is then the wrong fix.
 | `component.json` | Datto metadata and input variables; CI builds the `.cpt` from it. |
 | `test.json`, `tests/` | The Tier 1 test and its stand-ins (fake `systemctl`, `podman`, `curl`, `needrestart`). |
 
-Not yet saved into Datto, so `component.json` has no uid. After the import,
-read the UID Datto assigned and record it in `general.uid` by pull request
-(see [`tools/README.md`](../../tools/README.md)).
+Imported into Datto 2026-12-14 and saved as a Monitor. `component.json`
+carries the UID Datto assigned. Whether a re-import with that UID updates the
+existing component or makes a second one is not established (see
+[`tools/README.md`](../../tools/README.md)): after the next import, check the
+Component Library for a duplicate.
 
 ## Why it exists
 
@@ -160,7 +162,7 @@ Automation → Components → New Component, or import the `.cpt` CI builds.
 | Category | **Monitors** — permanent, cannot be changed after the first save |
 | Script type | Shell (Unix) |
 | Target OS | Linux |
-| Level | *not standardised — decide at save time.* `component.json` carries the scaffold's `1` |
+| Level | 5, as saved in Datto and in `component.json`. Level is not standardised |
 | Timeout | 120 seconds. The slowest run ends inside 105 |
 | Attachments | None |
 | Monitor interval | 15 minutes suggested. With `usrConsecutive` 2, an outage then alerts 15 to 30 minutes after it starts. An interval longer than 6 hours can never reach a second run in a row |
@@ -278,7 +280,7 @@ Never a customer first.
 
 ## Open questions
 
-- **Component Level** (access tier) is not standardised. Decide at save time.
+- **Component Level** (access tier) is not standardised. This one was saved at 5.
 - **The result keyword.** This uses `STATUS=`, as our monitor contract says.
   See [`Monitors/README.md`](../README.md) for the open question about what
   Datto's parser accepts.
