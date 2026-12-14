@@ -1,0 +1,751 @@
+{
+  "platforms": [
+    "linux"
+  ],
+  "description": "A CI runner has no UniFi OS Server, so fake systemctl, podman, curl and needrestart stand first on the root PATH and a real uosserver user exists; the monitor's own runuser runs the fake podman, which refuses unless asked as uosserver from / with XDG_RUNTIME_DIR. Proves every row of the README's exit table: no unit is nothing to check; healthy; a failure is named on its first run and alerts on the second (usrConsecutive), a healthy run ends the count, a count is not carried over 6 hours, and an unsaveable state alerts at once; a missing, exited or unhealthy container and a ping that fails or answers 5xx are failures; update clues add the do-not-just-restart line and never alert alone; needrestart drift under Warn, Alert and Ignore; a disabled service; podman not answering; bad input refused; TERM mid-run gives one fallback result block.",
+  "variables": {},
+  "steps": [
+    {
+      "type": "command",
+      "label": "Stand-ins: fake systemctl, podman, curl and needrestart on the root PATH, a uosserver user, needrestart told to leave uosserver alone",
+      "outputContains": [
+        "stand-ins ready: curl needrestart podman systemctl"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/setup.sh"
+    },
+    {
+      "type": "runComponent",
+      "label": "No uosserver.service: not a UniFi OS Server host, nothing to check",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not installed on this host; nothing to check"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "absent"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "A systemd too old for --timestamp still learns there is no UniFi OS Server",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not installed on this host; nothing to check"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "absent",
+        "tcTestSystemd": "old"
+      }
+    },
+    {
+      "type": "command",
+      "label": "A host without UniFi OS Server gets no state directory",
+      "outputContains": [
+        "no state directory"
+      ],
+      "timeoutSeconds": 60,
+      "run": "[ ! -e /var/lib/tc-unifi-os-server ] && echo 'no state directory'"
+    },
+    {
+      "type": "runComponent",
+      "label": "Healthy: service active, container running and healthy, ping answers; podman was asked as uosserver, from /, with XDG_RUNTIME_DIR",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "needrestart",
+        "state not saved",
+        "not serving"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The state file is root-only, in a root-only directory",
+      "timeoutSeconds": 60,
+      "outputContains": [
+        "0:0:700 0:0:600"
+      ],
+      "run": "echo \"$(stat -c %u:%g:%a /var/lib/tc-unifi-os-server) $(stat -c %u:%g:%a /var/lib/tc-unifi-os-server/failures)\""
+    },
+    {
+      "type": "runComponent",
+      "label": "Second healthy run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrPingPort is the port asked",
+      "expectExitCode": 0,
+      "outputContains": [
+        "https://127.0.0.1:8443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "usrPingPort": "8443",
+        "tcTestPort": "8443"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "An answer below 500 is an answer: HTTP 404 is serving",
+      "expectExitCode": 0,
+      "outputContains": [
+        "https://127.0.0.1:11443/api/ping answered HTTP 404"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "not serving"
+      ],
+      "variables": {
+        "tcTestPing": "404"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service inactive, first failing run: named in the status with the run count and how long it has been down, no alert",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not serving (failing run 1 of 2, not yet alerting): uosserver.service is inactive, for 2 h 5 min",
+        "container uosserver is exited",
+        "https://127.0.0.1:11443/api/ping gave no answer"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "do not just restart"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service inactive two runs in a row: alert, with the diagnostic and no update warning when there is no clue",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not serving, 2 runs in a row: uosserver.service is inactive, for 2 h 5 min",
+        "<-Start Diagnostic->",
+        "container uosserver is exited"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "do not just restart"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "A healthy run ends the count",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "so the next failure is run 1 again",
+      "expectExitCode": 0,
+      "outputContains": [
+        "failing run 1 of 2, not yet alerting"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "On a systemd too old for --timestamp the failure is still named, without how long",
+      "expectExitCode": 0,
+      "outputContains": [
+        "failing run 2 of 3, not yet alerting): uosserver.service is inactive; container"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "inactive, for"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused",
+        "tcTestSystemd": "old",
+        "usrConsecutive": "3"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "and the count is back to 0 after a healthy run",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "so this failure is run 1",
+      "expectExitCode": 0,
+      "outputContains": [
+        "failing run 1 of 2, not yet alerting"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Plant update clues: a host binary and a unit file newer than the container, and /tmp/next-uos-installer",
+      "outputContains": [
+        "planted"
+      ],
+      "timeoutSeconds": 60,
+      "run": "mkdir -p /etc/systemd/system && touch /usr/local/bin/uosserver /etc/systemd/system/uosserver-tc-test.service && mkdir /tmp/next-uos-installer && echo planted"
+    },
+    {
+      "type": "runComponent",
+      "label": "Failing twice with update clues (and the updater restarted after the service stopped): the alert says not to just restart",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not serving, 2 runs in a row",
+        "an update looks unfinished: do not just restart the service",
+        "<-Start Diagnostic->",
+        "An update looks unfinished: do not just restart the service; see the README.",
+        "2 host file(s) are newer than the container",
+        "/usr/local/bin/uosserver",
+        "/etc/systemd/system/uosserver-tc-test.service",
+        "/tmp/next-uos-installer is present",
+        "uosserver-updater.service became active"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused",
+        "tcTestUpdater": "restarted"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "The clues do not alert on their own: serving, with them still there",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "do not just restart"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Remove the clues",
+      "outputContains": [
+        "removed"
+      ],
+      "timeoutSeconds": 60,
+      "run": "rm -rf /usr/local/bin/uosserver /etc/systemd/system/uosserver-tc-test.service /tmp/next-uos-installer && echo removed"
+    },
+    {
+      "type": "runComponent",
+      "label": "Service active but the container unhealthy counts as a failure, with the same persistence: first run, no alert",
+      "expectExitCode": 0,
+      "outputContains": [
+        "failing run 1 of 2, not yet alerting): container uosserver is running but its health is unhealthy"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestContainer": "unhealthy"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service active but the container missing: alerts (second failing run)",
+      "expectExitCode": 1,
+      "outputContains": [
+        "not serving, 2 runs in a row: container uosserver does not exist",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestContainer": "missing"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service active but the container exited: alerts at once with usrConsecutive 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=UniFi OS Server is not serving, 3 runs in a row: container uosserver is exited",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestContainer": "exited",
+        "usrConsecutive": "1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ping returns 503: a failure",
+      "expectExitCode": 1,
+      "outputContains": [
+        "https://127.0.0.1:11443/api/ping answered HTTP 503",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestPing": "503",
+        "usrConsecutive": "1"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Ping gets no answer: a failure",
+      "expectExitCode": 1,
+      "outputContains": [
+        "https://127.0.0.1:11443/api/ping gave no answer (curl exit 7)",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestPing": "refused",
+        "usrConsecutive": "1"
+      }
+    },
+    {
+      "type": "command",
+      "label": "A saved count from more than 6 hours ago",
+      "outputContains": [
+        "saved"
+      ],
+      "timeoutSeconds": 60,
+      "run": "printf '1\\t%s\\n' \"$(( $(date +%s) - 30000 ))\" > /var/lib/tc-unifi-os-server/failures && echo saved"
+    },
+    {
+      "type": "runComponent",
+      "label": "A count is not carried over a gap longer than 6 hours: run 1 again, and the status says so",
+      "expectExitCode": 0,
+      "outputContains": [
+        "failing run 1 of 2, not yet alerting",
+        "failure counts start again (the previous run was not within the last 6 h)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "command",
+      "label": "Make the state unsaveable: a file where the state directory should be",
+      "outputContains": [
+        "blocked"
+      ],
+      "timeoutSeconds": 60,
+      "run": "rm -rf /var/lib/tc-unifi-os-server && touch /var/lib/tc-unifi-os-server && echo blocked"
+    },
+    {
+      "type": "runComponent",
+      "label": "State cannot be saved: the first failure alerts at once and the status says why",
+      "expectExitCode": 1,
+      "outputContains": [
+        "not serving, 1 run in a row",
+        "state not saved (/var/lib/tc-unifi-os-server is not a directory), so a failure alerts on its first run",
+        "<-Start Diagnostic->"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "State cannot be saved, healthy: still exit 0, and the status says so",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "state not saved ("
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Put the state directory back",
+      "outputContains": [
+        "restored"
+      ],
+      "timeoutSeconds": 60,
+      "run": "rm -f /var/lib/tc-unifi-os-server && echo restored"
+    },
+    {
+      "type": "command",
+      "label": "needrestart no longer told to leave uosserver alone: the conf.d line is commented out",
+      "outputContains": [
+        "commented"
+      ],
+      "timeoutSeconds": 60,
+      "run": "sed -i 's/^\\$nrconf/#&/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^#\\$nrconf' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo commented"
+    },
+    {
+      "type": "runComponent",
+      "label": "needrestart not excluding uosserver, Warn (the default): exit 0, named in the status",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "needrestart not excluding uosserver, Alert: exit 1",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services",
+        "<-Start Diagnostic->",
+        "/etc/needrestart/conf.d/"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNeedrestartAction": "alert"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "needrestart not excluding uosserver, Ignore: not looked at",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "needrestart"
+      ],
+      "variables": {
+        "usrNeedrestartAction": "ignore"
+      }
+    },
+    {
+      "type": "command",
+      "label": "A needrestart line that says to restart uosserver (= 1) is not an exclusion",
+      "outputContains": [
+        "set to 1"
+      ],
+      "timeoutSeconds": 60,
+      "run": "sed -i 's/^#\\$nrconf\\(.*\\)= 0;/$nrconf\\1= 1;/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^\\$nrconf.*= 1;' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo 'set to 1'"
+    },
+    {
+      "type": "runComponent",
+      "label": "so it is still named",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A failure inside its count with needrestart on Alert: exit 1, and the diagnostic leads with needrestart",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services; UniFi OS Server is not serving (failing run 1 of 2)",
+        "UniFi OS Server is also not serving (failing run 1 of 2, not yet alerting on its own)"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestUnit": "inactive",
+        "tcTestContainer": "exited",
+        "tcTestPing": "refused",
+        "usrNeedrestartAction": "alert"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Healthy again",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200",
+        "needrestart is installed and nothing under /etc/needrestart stops it restarting uosserver services"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "needrestart told to leave uosserver alone again",
+      "outputContains": [
+        "restored"
+      ],
+      "timeoutSeconds": 60,
+      "run": "sed -i 's/= 1;/= 0;/' /etc/needrestart/conf.d/tc-test-uosserver.conf && grep -q '^\\$nrconf' /etc/needrestart/conf.d/tc-test-uosserver.conf && echo restored"
+    },
+    {
+      "type": "runComponent",
+      "label": "With the exclusion back, Alert is healthy",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is serving: uosserver.service is active, container uosserver is running and healthy, https://127.0.0.1:11443/api/ping answered HTTP 200"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->",
+        "needrestart"
+      ],
+      "variables": {
+        "usrNeedrestartAction": "alert"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Service disabled and not running: turned off on purpose, nothing to check",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=UniFi OS Server is installed but uosserver.service is disabled and not running; nothing to check"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable",
+        "<-Start Diagnostic->"
+      ],
+      "variables": {
+        "tcTestUnit": "disabled"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "podman does not answer in time: the check could not run",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: podman did not answer within 15 seconds"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "tcTestContainer": "hang"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrConsecutive=0",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrConsecutive must be",
+        "got '0'"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrConsecutive": "0"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrConsecutive=abc",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrConsecutive must be",
+        "got 'abc'"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrConsecutive": "abc"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrPingPort=70000",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrPingPort must be",
+        "got '70000'"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrPingPort": "70000"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrProbeTimeout=11",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrProbeTimeout must be",
+        "got '11'"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrProbeTimeout": "11"
+      }
+    },
+    {
+      "type": "runComponent",
+      "label": "Bad input refused: usrNeedrestartAction=maybe",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=Check could not run: usrNeedrestartAction must be",
+        "got 'maybe'"
+      ],
+      "outputNotContains": [
+        "stopped unexpectedly",
+        "unbound variable"
+      ],
+      "variables": {
+        "usrNeedrestartAction": "maybe"
+      }
+    },
+    {
+      "type": "command",
+      "label": "TERM mid-run (systemctl never answers): one fallback result block, at once",
+      "outputContains": [
+        "result within 5 seconds of TERM",
+        "STATUS=Check could not run: the monitor stopped unexpectedly",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/kill.sh"
+    },
+    {
+      "type": "command",
+      "label": "Clean up: stand-ins and fixtures removed",
+      "outputContains": [
+        "cleaned up"
+      ],
+      "timeoutSeconds": 60,
+      "script": "tests/cleanup.sh"
+    },
+    {
+      "type": "command",
+      "tier": 2,
+      "label": "On a real UniFi OS Server host: run as a Scripts component, read the raw output; podman's real inspect fields, the real /api/ping, and a real stopped service",
+      "run": "true"
+    }
+  ]
+}

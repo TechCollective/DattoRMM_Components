@@ -1,0 +1,58 @@
+{
+  "general": {
+    "name": "UniFi OS Server - Service Down or Update Unfinished [Lin]",
+    "category": "monitors",
+    "description": "Alerts when UniFi OS Server stops serving, and says when an update looks unfinished. Changes nothing but its own state file.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/unifi-os-server-service-down-or-update-unfinished-lin",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "1",
+    "installType": "unix"
+  },
+  "body": "unifi-os-server-service-down-or-update-unfinished-lin.sh",
+  "variables": [
+    {
+      "name": "usrConsecutive",
+      "type": "string",
+      "direction": "false",
+      "description": "Runs in a row it must be not serving before it alerts. 1-10. 1 alerts on the first failure.",
+      "defaultVal": "2"
+    },
+    {
+      "name": "usrPingPort",
+      "type": "string",
+      "direction": "false",
+      "description": "The host port mapped to the container's port 443, asked at https://127.0.0.1:PORT/api/ping. 1-65535.",
+      "defaultVal": "11443"
+    },
+    {
+      "name": "usrProbeTimeout",
+      "type": "string",
+      "direction": "false",
+      "description": "Seconds the ping may take. 1-10.",
+      "defaultVal": "5"
+    },
+    {
+      "name": "usrNeedrestartAction",
+      "type": "map",
+      "direction": "false",
+      "description": "When needrestart is installed and not told to leave uosserver services alone. Warn: named in the status. Alert: alerts. Ignore: not looked at.",
+      "defaultVal": "Warn",
+      "options": [
+        {
+          "name": "Warn",
+          "value": "warn"
+        },
+        {
+          "name": "Alert",
+          "value": "alert"
+        },
+        {
+          "name": "Ignore",
+          "value": "ignore"
+        }
+      ]
+    }
+  ]
+}
