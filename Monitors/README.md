@@ -46,7 +46,7 @@ One folder per component. See [`../CONTRIBUTING.md`](../CONTRIBUTING.md).
 | `SMB - Legacy Settings Enabled [Win]` | [`smb-legacy-settings-enabled-win`](smb-legacy-settings-enabled-win) | Not validated — written, not yet run for real |
 | `SSH Server - Unsafe Configuration [Lin]` | [`ssh-server-unsafe-configuration-lin`](ssh-server-unsafe-configuration-lin) | Not validated — written, not yet run for real |
 | `Time Sync - Clock Offset Exceeds Threshold [Lin]` | [`time-sync-clock-offset-exceeds-threshold-lin`](time-sync-clock-offset-exceeds-threshold-lin) | Not validated — rewritten, run on one machine, not yet on a client device |
-| `Unattended Upgrades - Not Running [Lin]` | [`unattended-upgrades-not-running-lin`](unattended-upgrades-not-running-lin) | Not validated — imported, unreviewed. **Alert text is unusable** |
+| `Unattended Upgrades - Not Running [Lin]` | [`unattended-upgrades-not-running-lin`](unattended-upgrades-not-running-lin) | Not validated — rewritten, not yet run for real |
 | `UniFi Endpoint - Version Behind Latest [Win]` | [`unifi-endpoint-version-behind-latest-win`](unifi-endpoint-version-behind-latest-win) | Not validated — not yet run on a device through Datto |
 | `UniFi OS Server - Service Down or Update Unfinished [Lin]` | [`unifi-os-server-service-down-or-update-unfinished-lin`](unifi-os-server-service-down-or-update-unfinished-lin) | Not validated — written, not yet run for real |
 

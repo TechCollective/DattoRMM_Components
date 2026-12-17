@@ -1,106 +1,234 @@
 #!/usr/bin/env bash
-# Datto RMM “unattended updates” monitor, Debian family only. On any other
-# system it reports OK and checks nothing: there is no unattended-upgrades to check.
+# Unattended Upgrades - Not Running [Lin]
+# TechCollective custom monitor, Debian family only.
 #
-#   0 OK | 1 WARNING | 2 CRITICAL | 3 UNKNOWN
+# Two checks:
+#   1. Our 12-hourly schedule is in place: the three files the component
+#      "Ubuntu Unattended Upgrades [LIN]" (install) writes hold the expected
+#      settings, apt-config shows both APT::Periodic settings as "always", and
+#      both apt timers run on the expected calendars.
+#      Stock APT::Periodic runs unattended-upgrades only when 24 hours have
+#      passed since the last run, so a daily timer that fires a few minutes
+#      early is skipped and the next run is 48 hours after the last. "always"
+#      and two timer runs a day take that away.
+#   2. unattended-upgrades ran within usrMaxAgeHours, by the newest line of
+#      its log. With "always" the download-only pass in apt-daily logs too;
+#      either pass counts as a run.
 #
-# ───────────────────────────────────────────────────────────────────────
-set -euo pipefail
+# Input variable:
+#   usrMaxAgeHours  whole hours, 1-9999 (default 26). Alert when the last run
+#                   is this old or older.
+#
+# Read-only. No network call.
+#
+# Unknown outcomes: a host that is not Debian-based, or has no apt timers,
+# reports healthy with a status that says so. Bad input, or anything else that
+# stops the check, alerts.
 
-# ───── constants & helpers ────────────────────────────────────────────
-OK=0; 
-WARN=1; 
-CRIT=2; 
-UNK=3
+set -u
+export LC_ALL=C
 
-_out() {
-  local status="$1" detail="${3:-}"   # $2, the one-line summary, is not printed
-  echo "<-Start Result->"; echo "Status=${status}"; echo "<-End Result->"
-  # if, not &&: with no detail a false && would return 1 and set -e would exit 1 on OK
-  if [[ -n $detail ]]; then echo "<-Start Diagnostic->"; echo "$detail"; echo "<-End Diagnostic->"; fi
+readonly FIX='run Ubuntu Unattended Upgrades [LIN] (install)'
+readonly LOG_FILE=/var/log/unattended-upgrades/unattended-upgrades.log
+readonly RE_STAMP='^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}'
+
+# The schedule. Keep in step with what the install component writes: files are
+# compared with comments, blank lines and indentation left out.
+readonly APT_FILE=/etc/apt/apt.conf.d/52techcollective-periodic
+readonly APT_WANT='APT::Periodic::Update-Package-Lists "always";
+APT::Periodic::Unattended-Upgrade "always";'
+readonly DAILY_FILE=/etc/systemd/system/apt-daily.timer.d/techcollective.conf
+readonly DAILY_WANT='[Timer]
+OnCalendar=
+OnCalendar=*-*-* 11,23:30 UTC
+RandomizedDelaySec=15m'
+readonly DAILY_CAL='*-*-* 11,23:30:00 UTC'      # as systemctl show prints it
+readonly UPGRADE_FILE=/etc/systemd/system/apt-daily-upgrade.timer.d/techcollective.conf
+readonly UPGRADE_WANT='[Timer]
+OnCalendar=
+OnCalendar=*-*-* 00,12:00 UTC
+RandomizedDelaySec=30m'
+readonly UPGRADE_CAL='*-*-* 00,12:00:00 UTC'
+
+#--------------------------------------------------------------------- helpers
+
+emitted=0
+
+emit_result() {
+  local msg="$1"
+  msg="${msg//$'\n'/ }"
+  printf '%s\n' '<-Start Result->' "STATUS=${msg}" '<-End Result->'
   emitted=1
 }
 
-# set -e (or a signal) can end the script before any _out; this guarantees the
-# one result block anyway, and never as OK.
-emitted=0
+emit_diagnostic() {
+  printf '%s\n' '<-Start Diagnostic->' "$1" '<-End Diagnostic->'
+}
+
+# Exactly one result block on every path, and never a green one by accident.
 on_exit() {
   local code=$?
-  if [[ $emitted -eq 0 ]]; then
-    # On a signal $? is 0 and bash exits with the signal's code (143 for TERM)
-    # whatever this trap says.
+  if [ "$emitted" -eq 0 ]; then
+    # On a signal $? is 0 and bash exits with the signal's code whatever this says.
     local why="shell exit ${code}"
-    [[ $code -ne 0 ]] || why="stopped by a signal"
-    echo "<-Start Result->"
-    echo "Status=UNKNOWN: check failed before it could decide (${why}); see the component's raw job output for the error"
-    echo "<-End Result->"
-    exit $UNK
+    [ "$code" -eq 0 ] && why="stopped by a signal"
+    printf '%s\n' '<-Start Result->' \
+      "STATUS=Check failed before it could decide (${why}); see the component's raw job output for the error" \
+      '<-End Result->'
+    exit 1
   fi
   exit "$code"
 }
 trap on_exit EXIT
 
-need_cmd() { command -v "$1" &>/dev/null || { _out "UNKNOWN" "UNKNOWN: $1 not found." ; exit $UNK; }; }
+# A config file's lines that mean something: no comments, blanks or indentation.
+settings_of() {
+  sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; /^(\/\/|#|;|$)/d' "$1" 2>/dev/null
+}
 
-# ───── distro detection ───────────────────────────────────────────────
-OS_FAMILY=other; PRETTY="unknown"
-if [[ -r /etc/os-release ]]; then
-  . /etc/os-release
-  PRETTY=${PRETTY_NAME:-${NAME:-unknown}}
-  case "${ID_LIKE:-}${ID:-}" in
-    *debian*|*ubuntu*|*linuxmint*) OS_FAMILY=debian ;;
-  esac
-fi
+problems=()
 
-# ───── Debian / Ubuntu check ──────────────────────────────────────────
-check_debian() {
-  need_cmd unattended-upgrade
-  local log_dir="/var/log/unattended-upgrades"
-  local log_file="${log_dir}/unattended-upgrades.log"
-  [[ -r $log_file ]] || { _out "CRITICAL" "CRITICAL: cannot read $log_file" ; exit $CRIT; }
-
-  # 1. Grab the newest timestamp line from the **end** of the current log.
-  local last_line
-  last_line=$(tac "$log_file" \
-              | grep -m1 -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}') || true
-
-  # 2. If the current log was empty (e.g. just rotated), fall back to the
-  #    newest rotated file (logrotate's lowest number, .1.gz) and take its
-  #    last timestamp line.
-  if [[ -z $last_line ]]; then
-    local newest_rotated
-    newest_rotated=$(ls -1v "${log_file}".*.gz 2>/dev/null | head -n1) || true
-    if [[ -n $newest_rotated ]]; then
-      last_line=$(zgrep -h -E '^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}' \
-                         "$newest_rotated" | tail -n1) || true
-    fi
-  fi
-
-  # 3. If we still have nothing, fall back to the log file’s m-time.
-  local last_run
-  if [[ -n $last_line ]]; then
-    local last_date=${last_line%%,*}
-    last_run=$(date -d "$last_date" +%s 2>/dev/null || echo 0)
-  else
-    last_run=$(stat -c %Y "$log_file" 2>/dev/null || echo 0)
-  fi
-
-  # 4. Compare age against thresholds.
-  local warn_sec=93600   # 26 h
-  local crit_sec=187200  # 52 h
-  local now; now=$(date +%s)
-  local diff=$(( now - last_run ))
-  local msg; msg="- unattended-upgrades last ran at $(date -d "@$last_run" '+%F %T') (age ${diff}s)."
-
-  if   (( diff >= crit_sec )); then _out "CRITICAL" "CRITICAL: last run ${diff}s ago" "$msg" ; exit $CRIT
-  elif (( diff >= warn_sec )); then _out "WARNING"  "WARNING: last run ${diff}s ago" "$msg" ; exit $WARN
-  else                              _out "OK"       "OK: last run ${diff}s ago"      ; exit $OK
+check_file() {
+  if [ ! -e "$1" ]; then
+    problems+=("$1 is missing")
+  elif [ "$(settings_of "$1")" != "$2" ]; then
+    problems+=("$1 does not hold the expected settings")
   fi
 }
 
+check_calendar() {
+  local got
+  got=$(timeout 10 systemctl show "$1" -p TimersCalendar --value 2>/dev/null |
+    sed -E 's/^\{ OnCalendar=(.*) ; next_elapse=.*$/\1/')
+  if [ "$got" != "$2" ]; then
+    problems+=("$1 runs on '${got//$'\n'/ and }', expected '$2'")
+  fi
+}
 
-# ───── dispatcher ─────────────────────────────────────────────────────
-case $OS_FAMILY in
-  debian)  check_debian  ;;
-  *)       _out "OK: not a Debian-based system ($PRETTY); nothing to check" ; exit $OK ;;
-esac
+hours_ago() {
+  if [ "$1" -lt 1 ]; then printf 'less than an hour ago'
+  elif [ "$1" -eq 1 ]; then printf '1 hour ago'
+  else printf '%s hours ago' "$1"; fi
+}
+
+#---------------------------------------------------------------------- inputs
+
+maxAge="${usrMaxAgeHours:-26}"
+if ! [[ "$maxAge" =~ ^[0-9]{1,4}$ ]] || [ "$((10#$maxAge))" -lt 1 ]; then
+  emit_result "Check could not run: usrMaxAgeHours must be a whole number of hours from 1 to 9999, got '${maxAge}'. Fix the monitor's variable."
+  exit 1
+fi
+maxAge=$((10#$maxAge))   # 026 is twenty-six, not octal
+
+#------------------------------------------------- is there anything to check?
+
+family=other; pretty=unknown
+if [ -r /etc/os-release ]; then
+  # shellcheck disable=SC1091  # the host's own file, not part of this repository
+  . /etc/os-release
+  pretty=${PRETTY_NAME:-${NAME:-unknown}}
+  case "${ID_LIKE:-}${ID:-}" in
+    *debian*|*ubuntu*|*linuxmint*) family=debian ;;
+  esac
+fi
+if [ "$family" != debian ]; then
+  emit_result "OK: not a Debian-based system (${pretty}); nothing to check"
+  exit 0
+fi
+
+for unit in apt-daily.timer apt-daily-upgrade.timer; do
+  state=$(timeout 10 systemctl show "$unit" -p LoadState --value 2>/dev/null)
+  if [ -z "$state" ] || [ "$state" = not-found ]; then
+    emit_result "OK: this host has no ${unit} (no systemd, or APT's timers are not installed); nothing to check"
+    exit 0
+  fi
+done
+
+#---------------------------------------------------------------- the schedule
+
+haveUU=1
+if ! command -v unattended-upgrade >/dev/null 2>&1; then
+  haveUU=0
+  problems+=("the unattended-upgrades package is not installed")
+fi
+
+check_file "$APT_FILE" "$APT_WANT"
+check_file "$DAILY_FILE" "$DAILY_WANT"
+check_file "$UPGRADE_FILE" "$UPGRADE_WANT"
+
+aptDump=$(timeout 20 apt-config dump 2>/dev/null)
+for key in APT::Periodic::Update-Package-Lists APT::Periodic::Unattended-Upgrade; do
+  got=$(printf '%s\n' "$aptDump" | sed -n "s/^${key} \(.*\);\$/\1/p" | tail -n 1)
+  [ "$got" = '"always"' ] || problems+=("${key} is ${got:-not set}, expected \"always\"")
+done
+
+check_calendar apt-daily.timer "$DAILY_CAL"
+check_calendar apt-daily-upgrade.timer "$UPGRADE_CAL"
+
+#----------------------------------------------------------------- the last run
+
+# stale: empty when the last run is recent enough, else the sentence about it.
+stale=""; lastText=""
+if [ "$haveUU" -eq 1 ]; then
+  lastRun=""
+  if [ -r "$LOG_FILE" ]; then
+    # The newest timestamped line; just after rotation the log is empty and
+    # the last run is in the newest rotated file, .1.gz.
+    line=$(tac "$LOG_FILE" | grep -m1 -E "$RE_STAMP")
+    if [ -z "$line" ]; then
+      # shellcheck disable=SC2012  # ls -v for version order; logrotate's names hold no odd characters
+      rotated=$(ls -1v "$LOG_FILE".*.gz 2>/dev/null | head -n 1)
+      [ -n "$rotated" ] && line=$(zgrep -h -E "$RE_STAMP" "$rotated" | tail -n 1)
+    fi
+    [ -n "$line" ] && lastRun=$(date -d "${line%%,*}" +%s 2>/dev/null)
+    # shortcut: with no readable line the file's mtime stands in, which
+    # logrotate can refresh; upgrade if a dead service is ever seen as fresh.
+    [ -n "$lastRun" ] || lastRun=$(stat -c %Y "$LOG_FILE" 2>/dev/null)
+  fi
+  if [ -z "$lastRun" ]; then
+    stale="unattended-upgrades has never logged a run on this host (no readable ${LOG_FILE})"
+  else
+    ageHours=$(( ($(date +%s) - lastRun) / 3600 ))
+    lastText="last ran $(hours_ago "$ageHours") ($(date -d "@${lastRun}" '+%F %H:%M %Z'))"
+    [ "$ageHours" -lt "$maxAge" ] || stale="unattended-upgrades ${lastText}, over the ${maxAge}-hour limit"
+  fi
+fi
+
+#---------------------------------------------------------------------- verdict
+
+if [ "${#problems[@]}" -eq 0 ] && [ -z "$stale" ]; then
+  emit_result "OK: unattended-upgrades ${lastText} (limit ${maxAge} hours) and the 12-hourly schedule is in place"
+  exit 0
+fi
+
+evidence=$(
+  [ -n "$lastText" ] && printf 'unattended-upgrades %s. Limit: %s hours.\n' "$lastText" "$maxAge"
+  echo "--- systemctl list-timers 'apt-daily*'"
+  timeout 10 systemctl list-timers 'apt-daily*' --all --no-pager 2>&1 | head -n 6
+  echo "--- apt-config dump | grep APT::Periodic"
+  printf '%s\n' "$aptDump" | grep '^APT::Periodic::'
+  if [ -n "$stale" ]; then
+    echo "--- systemctl status apt-daily-upgrade.service"
+    timeout 10 systemctl status apt-daily-upgrade.service --no-pager -n 5 2>&1 | head -n 15
+    echo "--- last lines of ${LOG_FILE}"
+    tail -n 5 "$LOG_FILE" 2>&1
+  fi
+)
+
+if [ "${#problems[@]}" -gt 0 ]; then
+  list=$(printf '%s; ' "${problems[@]}")
+  msg="The 12-hourly unattended-upgrades schedule is not in place: ${list%; }. To fix: ${FIX}."
+  [ -n "$stale" ] && msg+=" Also, ${stale}; that should clear within 12 hours of the install."
+  emit_result "$msg"
+  emit_diagnostic "What is not in place:
+$(printf -- '- %s\n' "${problems[@]}")
+To fix: ${FIX}.
+${evidence}"
+  exit 1
+fi
+
+todo="On the host, run: systemctl status apt-daily-upgrade.service, and read ${LOG_FILE} for the error."
+[ -n "$lastText" ] || todo="If the install ran within the last 12 hours the first run is still due; otherwise, on the host, run: systemctl status apt-daily-upgrade.service."
+emit_result "${stale}, although the 12-hourly schedule is in place. ${todo}"
+emit_diagnostic "$evidence"
+exit 1
