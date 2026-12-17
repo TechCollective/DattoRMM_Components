@@ -2,7 +2,7 @@
   "general": {
     "name": "APT - Package Lists Failing to Update [Lin]",
     "category": "monitors",
-    "description": "Alerts when APT sources won't parse or apt-get update fails, including unreachable repos; refreshes package lists each run.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/apt-package-lists-failing-to-update-lin",
+    "description": "Alerts when apt-get update fails: at once for errors that won't clear by themselves, after run and hour thresholds for network blips. Refreshes package lists each run.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/apt-package-lists-failing-to-update-lin",
     "uid": "",
     "hash": "",
     "version": "1",
@@ -13,10 +13,31 @@
   "body": "apt-package-lists-failing-to-update-lin.sh",
   "variables": [
     {
+      "name": "FailureHoursThreshold",
+      "type": "string",
+      "direction": "false",
+      "description": "Whole hours, 0 or more. A streak of network-type failures alerts only after lasting this long, counted from its first failure. 0 turns this test off.",
+      "defaultVal": "4"
+    },
+    {
+      "name": "FailureRunThreshold",
+      "type": "string",
+      "direction": "false",
+      "description": "Whole number, 0 or more. Failed runs in a row before a network-type failure alerts. 0 turns this test off.",
+      "defaultVal": "2"
+    },
+    {
+      "name": "RetryDelaySeconds",
+      "type": "string",
+      "direction": "false",
+      "description": "Whole seconds, 0-180. Pause before the one retry of apt-get update inside a run.",
+      "defaultVal": "90"
+    },
+    {
       "name": "usrLockWaitSeconds",
       "type": "string",
       "direction": "false",
-      "description": "Whole seconds, 0-600. How long to wait for another APT process to release the package list lock before skipping this run.",
+      "description": "Whole seconds, 0-600. How long to wait for another APT process to release the package list lock before counting the run as failed.",
       "defaultVal": "300"
     }
   ]
