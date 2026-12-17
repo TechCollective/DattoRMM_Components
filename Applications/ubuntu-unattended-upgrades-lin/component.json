@@ -1,0 +1,24 @@
+{
+  "general": {
+    "name": "Ubuntu Unattended Upgrades [Lin]",
+    "category": "applications",
+    "description": "Installs unattended-upgrades and runs it every 12 hours (apt timers pinned to UTC, APT::Periodic \"always\"). ACTION=uninstall removes both.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Applications/ubuntu-unattended-upgrades-lin",
+    "uid": "de917ace-915e-4bb9-bd45-a9e7d2d21708",
+    "hash": "",
+    "version": "3",
+    "timeout": "3600",
+    "securityLevel": "5",
+    "installType": "unix",
+    "uninstallType": ""
+  },
+  "variables": [
+    {
+      "name": "ACTION",
+      "type": "string",
+      "direction": "false",
+      "description": "install or uninstall",
+      "defaultVal": "install"
+    }
+  ],
+  "body": "ubuntu-unattended-upgrades-lin.sh"
+}
