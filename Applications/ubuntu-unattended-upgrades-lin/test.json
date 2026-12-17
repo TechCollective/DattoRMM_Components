@@ -1,32 +1,47 @@
 {
-  "platforms": ["linux"],
+  "platforms": [
+    "linux"
+  ],
   "description": "On the Ubuntu runner. With no apt timers the install is refused (exit 1) and writes nothing. A real install puts the package and the three files in place and both timers on the 12-hourly UTC calendars. A second install says there is nothing to change and leaves the files' inodes and times alone. A file that has drifted is rewritten and the others are not. A bad ACTION is refused. Uninstall removes the package and the three files and the timers go back to their stock calendars; a second uninstall has nothing to remove. The runner's package is put back at the end.",
   "steps": [
     {
       "type": "command",
       "label": "No apt timers: both unit files set aside",
       "script": "tests/hide-timers.sh",
-      "outputContains": ["LoadState=not-found"],
-      "outputNotContains": ["LoadState=loaded"]
+      "outputContains": [
+        "LoadState=not-found"
+      ],
+      "outputNotContains": [
+        "LoadState=loaded"
+      ]
     },
     {
       "type": "runComponent",
       "label": "No apt timers: install refused",
       "expectExitCode": 1,
-      "outputContains": ["ERROR: apt-daily.timer not found", "Nothing was changed."]
+      "outputContains": [
+        "ERROR: apt-daily.timer not found",
+        "Nothing was changed."
+      ]
     },
     {
-      "type": "file",
+      "type": "command",
       "label": "No apt timers: nothing written",
-      "path": "/etc/apt/apt.conf.d/52techcollective-periodic",
-      "exists": false
+      "run": "test ! -e /etc/apt/apt.conf.d/52techcollective-periodic && echo not-there",
+      "outputContains": [
+        "not-there"
+      ]
     },
     {
       "type": "command",
       "label": "Apt timers back",
       "script": "tests/unhide-timers.sh",
-      "outputContains": ["LoadState=loaded"],
-      "outputNotContains": ["LoadState=not-found"]
+      "outputContains": [
+        "LoadState=loaded"
+      ],
+      "outputNotContains": [
+        "LoadState=not-found"
+      ]
     },
     {
       "type": "runComponent",
@@ -45,26 +60,43 @@
       "type": "file",
       "label": "The apt settings file",
       "path": "/etc/apt/apt.conf.d/52techcollective-periodic",
-      "contains": ["APT::Periodic::Update-Package-Lists \"always\";", "APT::Periodic::Unattended-Upgrade \"always\";"]
+      "contains": [
+        "APT::Periodic::Update-Package-Lists \"always\";",
+        "APT::Periodic::Unattended-Upgrade \"always\";"
+      ]
     },
     {
       "type": "file",
       "label": "The apt-daily.timer drop-in",
       "path": "/etc/systemd/system/apt-daily.timer.d/techcollective.conf",
-      "contains": ["[Timer]", "OnCalendar=*-*-* 11,23:30 UTC", "RandomizedDelaySec=15m"]
+      "contains": [
+        "[Timer]",
+        "OnCalendar=*-*-* 11,23:30 UTC",
+        "RandomizedDelaySec=15m"
+      ]
     },
     {
       "type": "file",
       "label": "The apt-daily-upgrade.timer drop-in",
       "path": "/etc/systemd/system/apt-daily-upgrade.timer.d/techcollective.conf",
-      "contains": ["[Timer]", "OnCalendar=*-*-* 00,12:00 UTC", "RandomizedDelaySec=30m"]
+      "contains": [
+        "[Timer]",
+        "OnCalendar=*-*-* 00,12:00 UTC",
+        "RandomizedDelaySec=30m"
+      ]
     },
     {
       "type": "command",
       "label": "In effect: the package runs, each timer has only our calendar, and the files' inodes and times are noted",
       "run": "unattended-upgrade --help >/dev/null && echo package-runs; systemctl show apt-daily.timer apt-daily-upgrade.timer -p TimersCalendar; stat -c '%i %y %n' /etc/apt/apt.conf.d/52techcollective-periodic /etc/systemd/system/apt-daily*.timer.d/techcollective.conf > /var/tmp/tc-uu-app-test/stat",
-      "outputContains": ["package-runs", "OnCalendar=*-*-* 11,23:30:00 UTC", "OnCalendar=*-*-* 00,12:00:00 UTC"],
-      "outputNotContains": ["OnCalendar=*-*-* 06"]
+      "outputContains": [
+        "package-runs",
+        "OnCalendar=*-*-* 11,23:30:00 UTC",
+        "OnCalendar=*-*-* 00,12:00:00 UTC"
+      ],
+      "outputNotContains": [
+        "OnCalendar=*-*-* 06"
+      ]
     },
     {
       "type": "runComponent",
@@ -81,14 +113,20 @@
       "type": "command",
       "label": "Second install: the three files were not rewritten",
       "run": "stat -c '%i %y %n' /etc/apt/apt.conf.d/52techcollective-periodic /etc/systemd/system/apt-daily*.timer.d/techcollective.conf | diff /var/tmp/tc-uu-app-test/stat - && echo files-untouched",
-      "outputContains": ["files-untouched"]
+      "outputContains": [
+        "files-untouched"
+      ]
     },
     {
       "type": "command",
       "label": "One file drifts: the UTC pin is lost from the apt-daily.timer drop-in",
       "run": "sed -i 's/ UTC$//' /etc/systemd/system/apt-daily.timer.d/techcollective.conf && cat /etc/systemd/system/apt-daily.timer.d/techcollective.conf",
-      "outputContains": ["OnCalendar=*-*-* 11,23:30"],
-      "outputNotContains": ["UTC"]
+      "outputContains": [
+        "OnCalendar=*-*-* 11,23:30"
+      ],
+      "outputNotContains": [
+        "UTC"
+      ]
     },
     {
       "type": "runComponent",
@@ -104,19 +142,27 @@
       "type": "command",
       "label": "The drifted timer is back on the UTC calendar",
       "run": "systemctl show apt-daily.timer -p TimersCalendar",
-      "outputContains": ["OnCalendar=*-*-* 11,23:30:00 UTC"]
+      "outputContains": [
+        "OnCalendar=*-*-* 11,23:30:00 UTC"
+      ]
     },
     {
       "type": "runComponent",
       "label": "Bad ACTION: refused",
-      "variables": { "ACTION": "upgrade" },
+      "variables": {
+        "ACTION": "upgrade"
+      },
       "expectExitCode": 1,
-      "outputContains": ["ERROR: ACTION must be install or uninstall, got 'upgrade'. Nothing was changed."]
+      "outputContains": [
+        "ERROR: ACTION must be install or uninstall, got 'upgrade'. Nothing was changed."
+      ]
     },
     {
       "type": "runComponent",
       "label": "Uninstall",
-      "variables": { "ACTION": "uninstall" },
+      "variables": {
+        "ACTION": "uninstall"
+      },
       "outputContains": [
         "removed:   /etc/apt/apt.conf.d/52techcollective-periodic",
         "removed:   /etc/systemd/system/apt-daily.timer.d/techcollective.conf",
@@ -125,30 +171,47 @@
       ]
     },
     {
-      "type": "file",
+      "type": "command",
       "label": "Uninstall: the apt settings file is gone",
-      "path": "/etc/apt/apt.conf.d/52techcollective-periodic",
-      "exists": false
+      "run": "test ! -e /etc/apt/apt.conf.d/52techcollective-periodic && echo not-there",
+      "outputContains": [
+        "not-there"
+      ]
     },
     {
       "type": "command",
       "label": "Uninstall: drop-in folders gone, package gone, timers on their stock calendars",
       "run": "ls -d /etc/systemd/system/apt-daily*.timer.d 2>/dev/null; command -v unattended-upgrade; systemctl show apt-daily.timer apt-daily-upgrade.timer -p TimersCalendar; apt-config dump | grep 'APT::Periodic' ; echo checked",
-      "outputContains": ["TimersCalendar={ OnCalendar=", "checked"],
-      "outputNotContains": ["11,23:30", "00,12:00", "timer.d", "bin/unattended-upgrade", "always"]
+      "outputContains": [
+        "TimersCalendar={ OnCalendar=",
+        "checked"
+      ],
+      "outputNotContains": [
+        "11,23:30",
+        "00,12:00",
+        "timer.d",
+        "bin/unattended-upgrade",
+        "always"
+      ]
     },
     {
       "type": "runComponent",
       "label": "Second uninstall: nothing to remove",
-      "variables": { "ACTION": "uninstall" },
-      "outputContains": ["Nothing to remove: unattended-upgrades is not installed and none of our schedule files are present."]
+      "variables": {
+        "ACTION": "uninstall"
+      },
+      "outputContains": [
+        "Nothing to remove: unattended-upgrades is not installed and none of our schedule files are present."
+      ]
     },
     {
       "type": "command",
       "label": "Put the runner's package back",
       "script": "tests/restore.sh",
       "timeoutSeconds": 300,
-      "outputContains": ["restored"]
+      "outputContains": [
+        "restored"
+      ]
     }
   ]
 }
