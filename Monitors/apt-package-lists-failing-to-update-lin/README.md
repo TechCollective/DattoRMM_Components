@@ -2,14 +2,16 @@
 
 A Datto RMM custom monitor for Debian and Ubuntu machines. Alerts when the
 machine cannot refresh its APT package lists, which means it is quietly getting
-no updates.
+no updates. A one-off network failure does not alert; an error that will not
+clear by itself alerts on the first run.
 
 > **Status: Not Validated.** Rewritten 2026-12-02 from the `apt update Monitor
-> [Lin]` component already in our Component Library. Its Tier 1 test passed in
-> an Ubuntu 24.04 container (apt 2.8.4) against a local stand-in repository,
-> and the script was run by hand in an Ubuntu 20.04 container (apt 2.0.10)
-> against the real Ubuntu mirrors. Not yet run through a Datto agent or on a
-> client device.
+> [Lin]` component already in our Component Library; failure classes, the
+> retry, the thresholds and the state file were added 2026-12-17. Its Tier 1
+> test passed in an Ubuntu 24.04 container (apt 2.8.4) against a local stand-in
+> repository, and the script was run by hand there against the real Ubuntu
+> mirrors with a third-party repository that refuses connections. Not yet run
+> through a Datto agent or on a client device.
 
 ---
 
@@ -18,8 +20,8 @@ no updates.
 | Path | What it is |
 |---|---|
 | `apt-package-lists-failing-to-update-lin.sh` | The component body. Paste it into Datto; don't edit it there. |
-| `component.json` | Datto metadata and the input variable; CI builds the `.cpt` from it. |
-| `test.json`, `tests/` | The Tier 1 test, its fixtures, and shims for `timeout` and `dpkg-query`. |
+| `component.json` | Datto metadata and the input variables; CI builds the `.cpt` from it. |
+| `test.json`, `tests/` | The Tier 1 test, its fixtures (a seeded state file among them), and shims for `timeout` and `dpkg-query`. |
 
 ## What it does
 
@@ -36,19 +38,60 @@ Two checks, in order:
    makes apt exit 100 instead. On older apt (Ubuntu 20.04) it reads apt's
    output for `W: Failed to fetch` and `W: Some index files failed`.
 
+### Which failures alert, and when
+
+A failed `apt-get update` is sorted by apt's own `E:` and `W:` lines, against
+the pattern lists at the top of the script (add a pattern there to extend
+them):
+
+| Class | Examples | What happens |
+|---|---|---|
+| **Persistent** | `NO_PUBKEY`, `EXPKEYSIG`, invalid signatures, "is not signed", "does not have a Release file", 404, "is not valid yet" (clock skew), a malformed entry, conflicting `Signed-By` | Alert on this run. No retry, no thresholds. |
+| **Transient** | Connection failed or refused, a name that will not resolve, a timeout, HTTP 5xx, "Hash Sum mismatch", the package list lock still held | One retry inside the run after `RetryDelaySeconds`. If that fails too, the run counts toward the thresholds. |
+| **Unclassified** | Any `E:` or `W:` line no pattern matches | Handled as transient, and quoted as apt wrote it. |
+
+A transient or unclassified failure alerts when **both** hold: the streak of
+failed runs has reached `FailureRunThreshold`, **and** it began at least
+`FailureHoursThreshold` hours ago. The clock starts at the first failure of
+the streak, not at the last success, so a machine that was off for days does
+not alert on its first failed run after boot. A threshold of 0 is not tested;
+both at 0 alerts on the first failed run. Below the thresholds the monitor is
+healthy (exit 0), its status starts `OK for now`, and the failure, the count
+and the duration are in a diagnostic block in the job output.
+
+The alert names the failing repositories, the class, the streak count and how
+long it has lasted. `apt-get update` fails when any one source fails, so the
+status also says when only third-party repositories are failing and the
+distribution's own archive (a host under ubuntu.com or debian.org) updated.
+
+Turn on **auto-resolve** in the monitor policy: a healthy run then clears the
+alert without anyone closing it.
+
+### State
+
+The streak is kept in `/var/lib/tc-apt-update-monitor/state` (root only,
+survives a reboot): the count of failed runs in a row, when the first of them
+was, and when the last success was. A successful run resets it. A missing file
+is a new host; a file that cannot be read starts a new streak and the
+diagnostic says so. It is written to a temporary file and moved into place.
+Deleting the directory is safe.
+
 **Not read-only.** Check 2 refreshes `/var/lib/apt/lists`, exactly as
 `apt-get update` does, and **contacts every configured repository on every
-run**. It installs and upgrades nothing.
+run** (twice, when the first attempt fails). It installs and upgrades nothing.
+It writes the state file above.
 
 **Another APT process may hold the package list lock** (unattended-upgrades, a
-management agent). The monitor retries every 15 seconds for up to
-`usrLockWaitSeconds`. If the lock is still held it reports healthy with a
-status that says the run was skipped, so a long upgrade does not raise an
-alert.
+management agent). apt has no lock timeout for `update` (measured on apt
+2.8.4: `DPkg::Lock::Timeout` is ignored), so the monitor retries every 15
+seconds for up to `usrLockWaitSeconds`. A lock still held then is a transient
+failure like any other, so a long upgrade does not alert but a lock held for
+hours does.
 
-**What "could not tell" means here:** a host with no `apt-get`, and a run that
-could not get the lock in time, are healthy (exit 0) with a status that says
-so. Anything else that stops the check alerts.
+**What "could not tell" means here:** a host with no `apt-get` is healthy
+(exit 0) with a status that says so. Bad input, a state file that cannot be
+written while the update is failing, and anything else that stops the check
+alert.
 
 On a malformed entry the diagnostic quotes the offending line (a `.list` file)
 or stanza (a deb822 `.sources` file, where apt counts stanzas, not lines) and
@@ -87,9 +130,10 @@ variable, or create it by hand:
 | Script type | Bash |
 | Target OS | Linux |
 | Level | *not standardised yet — decide at save time* |
-| Timeout | 1800 seconds (900 for the update, up to 600 waiting for the lock, and margin) |
+| Timeout | 1800 seconds. Worst case is 1760: up to 600 waiting for the lock, two updates of 480 (plus 10 to stop one that hangs) and a 180 pause between them |
 | Attachments | None |
 | Monitor interval | Hourly. Every run contacts each repository, so not more often |
+| Monitor policy | Auto-resolve on, so the alert clears on the next healthy run |
 
 An import **creates a new component**; it does not update `apt update Monitor
 [Lin]`. After this one is live:
@@ -101,28 +145,36 @@ An import **creates a new component**; it does not update `apt update Monitor
 
 | Name | Type | Default | Safe range / notes |
 |---|---|---|---|
-| `usrLockWaitSeconds` | String | `300` | Whole seconds, 0-600. How long to wait for another APT process to release the package list lock before skipping the run. `0` skips at once. The cap of 600 keeps the worst case (600 waiting, 900 updating) inside the 1800-second timeout. |
+| `FailureHoursThreshold` | String | `4` | Whole hours, 0 or more. How long a streak of transient or unclassified failures must have lasted, from its first failure, before it alerts. `0` turns the test off. |
+| `FailureRunThreshold` | String | `2` | Whole number, 0 or more. Failed runs in a row before such a streak alerts. `0` turns the test off. With an hourly monitor and the defaults, an alert comes on the first failed run four hours or more after the streak began. |
+| `RetryDelaySeconds` | String | `90` | Whole seconds, 0-180. The pause before the one retry inside a run. The cap keeps the worst case inside the timeout. |
+| `usrLockWaitSeconds` | String | `300` | Whole seconds, 0-600. How long to wait for another APT process to release the package list lock before the run counts as failed. `0` does not wait. |
 
 Nothing customer-specific is hard-coded. An invalid value (not a whole number,
-or over 600) is refused with an alert saying so, never replaced with the
-default.
+negative, or over its cap) is refused with exit 1 and a status saying which
+variable, never replaced with the default.
 
 ## Exit behaviour
 
 | Host state | Result |
 |---|---|
 | No `apt-get` on this host | Exit 0, `STATUS=Not an APT-based system; nothing to check` |
-| Sources parse and the lists update | Exit 0, `STATUS=APT sources parse and package lists updated from 3 repository host(s)`, plus a count of non-fatal `W:` lines and the first one, if any |
-| Sources do not parse | Exit 1, `STATUS=APT sources cannot be read, so this host gets no updates: E: Malformed entry 1 in list file …` |
-| `apt-get update` fails, a failed fetch included | Exit 1, `STATUS=APT package list update failed, so this host may not be getting updates: E: Failed to fetch …` |
-| `apt-get update` still running after 900 seconds | Exit 1, `STATUS=APT package list update did not finish within 900s; a repository is hanging` |
-| Lock still held after `usrLockWaitSeconds` | Exit 0, `STATUS=Skipped: another APT process held the package list lock for 300s (held by process 1234 (unattended-upgr)); will check again next run` |
-| `usrLockWaitSeconds` invalid | Exit 1, `STATUS=Check could not run: usrLockWaitSeconds must be a whole number of seconds from 0 to 600, got '…'` |
+| Sources parse and the lists update | Exit 0, `STATUS=APT sources parse and package lists updated from 3 repository host(s)`, plus `the first attempt failed and the retry succeeded` and a count of non-fatal `W:` lines with the first one, where they apply |
+| Sources do not parse | Exit 1, `STATUS=APT sources cannot be read, so this host gets no updates: E: Malformed entry 1 in list file … (persistent error; failed run 1, failing for 0h0m)` |
+| Update fails with a persistent error | Exit 1, `STATUS=APT package lists failing to update, persistent error that will not clear by itself (failed run 1, failing for 0h0m): <repositories>: E: The repository '…' does not have a Release file.` |
+| Update fails twice with transient or unclassified errors, below the thresholds | Exit 0, `STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 1, failing for 0h0m; thresholds 2 run(s) and 4h): <repositories>: E: Failed to fetch …; only third-party repositories are failing; the distribution's own archive updated`, and a diagnostic block |
+| The same, thresholds reached | Exit 1, `STATUS=APT package lists failing to update, threshold reached (failed run 5, failing for 4h2m; thresholds 2 run(s) and 4h): …` |
+| `apt-get update` still running after 480 seconds | Transient: `E: apt-get update did not finish within 480s; a repository is hanging`, through the retry and the thresholds |
+| Lock still held after `usrLockWaitSeconds` | Transient: `E: Could not get lock /var/lib/apt/lists/lock. It is held by process 1234 (unattended-upgr)`, through the retry and the thresholds |
+| Update failing and the state file cannot be written | Exit 1, `STATUS=APT package list update failed and the failure streak cannot be counted, … is not writable: …` |
+| An input variable is invalid | Exit 1, `STATUS=Check could not run: FailureRunThreshold must be a whole number of runs, 0 or more (0 = no run test), got '…'` (likewise for the other three) |
 | The script dies or is killed | Exit 1 (143 on TERM), `STATUS=Check failed before it could decide (…)`, from the EXIT trap |
 
-The diagnostic on an alert holds the malformed line or stanza and its file's
-date, where there is one, then apt's own `E:`, `W:` and `Err:` lines with
-repeats removed, 40 at most. Never the whole transcript.
+The diagnostic, on an alert and on a suppressed failure, holds the malformed
+line or stanza and its file's date, where there is one; the streak, the
+thresholds and the last success; then apt's `E:` and `W:` lines tagged
+`[persistent]`, `[transient]` or `[unclassified]` and its `Err:` lines with
+the reason joined on, repeats removed, 40 at most. Never the whole transcript.
 
 ## How to tell it worked
 
@@ -130,9 +182,11 @@ Run it as a **Scripts** component on one device first. A healthy machine prints
 one `STATUS=APT sources parse and package lists updated from N repository
 host(s)` line and exits 0; N should match the hosts in that machine's sources.
 
-To see an alert on a test machine, add a file
+To see a suppressed failure on a test machine, add a file
 `/etc/apt/sources.list.d/test.list` holding `deb http://repo.invalid/ubuntu
-stable main`, run it, and remove the file.
+stable main` and run it: `OK for now`, exit 0, with a diagnostic. Run it again
+with `FailureHoursThreshold` and `FailureRunThreshold` at `0` to see the alert.
+Remove the file and run it once more to clear the streak.
 
 ## Test order
 
@@ -143,15 +197,24 @@ stable main`, run it, and remove the file.
 
 ## Known limits
 
-- **A skipped run is healthy.** A machine whose lock is held at every run (a
-  stuck `apt` process) reports `Skipped` each time and never alerts. The
-  status text says so, but nothing counts skipped runs in a row.
+- **The classes are pattern lists, not knowledge.** A persistent fault apt
+  words in a way no pattern matches waits for the thresholds, and shows as
+  `[unclassified]`. Add the pattern when one turns up.
+- **A transient fault that never clears takes the thresholds to alert**: four
+  hours with the defaults.
+- **Third-party is judged by host name.** A private mirror of the Ubuntu or
+  Debian archive under another name counts as third-party.
+- **The retry succeeding is not tested in CI**, only the retry failing; nor is
+  the third-party wording, which was checked by hand against the real Ubuntu
+  archive.
+- **Only `E:` and `W:` lines are classified.** apt prints an `Err:` line for a
+  fetch it then retries successfully.
 - **Old apt (before 2.1.16) is judged from its output.** The Tier 1 test
   covers that path with a `dpkg-query` shim reporting apt 2.0.6 on a machine
   with newer apt; the real apt 2.0.10 was run by hand only. On that path a
   bare `Err:` line without the `W: Failed to fetch` summary does not alert:
   apt prints one for a fetch it then retries successfully.
-- **The 900-second limit** is tested with a shim for `timeout`, not a
+- **The 480-second limit** is tested with a shim for `timeout`, not a
   repository that really hangs.
 - **A host with no repositories at all is healthy.** Sources that parse but
   list nothing give `updated from 0 repository host(s)` and exit 0, though
@@ -169,5 +232,4 @@ stable main`, run it, and remove the file.
 
 - Level: the packer's default (1) is in `component.json`; the level of the
   component this replaces was not to hand. Decide at save time.
-- Whether repeated skipped runs should alert after some count.
 - Whether a host with no repositories should alert.

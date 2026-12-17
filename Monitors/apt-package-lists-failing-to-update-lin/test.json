@@ -2,7 +2,10 @@
   "platforms": [
     "linux"
   ],
-  "description": "The runner's APT sources are moved aside for one local file: repository, so no run depends on a mirror, and are put back at the end. Healthy is OK. A .list line with no component and a deb822 stanza with no Components each alert, quoting the line or stanza (a login in it hidden) and the file's date. A repository on a reserved .invalid host alerts, both with --error-on=any and on the old-apt path (a dpkg-query shim reports apt 2.0.6), where plain apt-get update exits 0. A timeout shim reporting 124 alerts as a hanging repository. With the package list lock held by another process the run is skipped with exit 0 once usrLockWaitSeconds is up, and carries on when the lock is released in time. usrLockWaitSeconds of abc or 601 is refused with exit 1. No apt-get on the PATH is OK, nothing to check. TERM mid-run still prints one fallback result block, within 5 seconds.",
+  "description": "The runner's APT sources are moved aside for one local file: repository, so no run depends on a mirror, and are put back at the end. RetryDelaySeconds is 0 throughout. Healthy is OK and leaves no streak. A malformed .list line and a malformed deb822 stanza alert at once. A repository on a reserved .invalid host is a transient failure: the first and second failed runs are OK with the failure in the diagnostic (also on the old-apt path, a dpkg-query shim reporting apt 2.0.6), the run threshold alone alerts with the hours test off, and a seeded state file past both thresholds alerts. A healthy run then clears the streak. A suite with no Release file is persistent and alerts on the first run without a retry. A corrupt state file starts a new streak. A timeout shim reporting 124 alerts with both thresholds off. A held package list lock is a transient failure once usrLockWaitSeconds is up, and the run carries on when the lock is released in time. Each bad input is refused with exit 1. No apt-get on the PATH is OK, nothing to check. TERM mid-run still prints one fallback result block, within 5 seconds.",
+  "variables": {
+    "RetryDelaySeconds": "0"
+  },
   "steps": [
     {
       "type": "command",
@@ -21,6 +24,15 @@
     },
     {
       "type": "command",
+      "label": "A clean success leaves no streak",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state show",
+      "outputContains": [
+        "failures=0",
+        "first_failure=0"
+      ]
+    },
+    {
+      "type": "command",
       "label": "A .list line with no component, carrying a login",
       "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh malformed-list",
       "outputContains": [
@@ -29,10 +41,11 @@
     },
     {
       "type": "runComponent",
-      "label": "Malformed .list entry: alert, with the line (login hidden) and the file's date",
+      "label": "Malformed .list entry: alert at once, with the line (login hidden) and the file's date",
       "expectExitCode": 1,
       "outputContains": [
         "STATUS=APT sources cannot be read, so this host gets no updates: E: Malformed entry 1 in list file /etc/apt/sources.list.d/tc-test-bad.list (Component)",
+        "(persistent error; failed run 1, failing for 0h0m)",
         "<-Start Diagnostic->",
         "/etc/apt/sources.list.d/tc-test-bad.list line 1: deb http://<redacted>@repo.example.com/ubuntu jammy-updates",
         "/etc/apt/sources.list.d/tc-test-bad.list last modified: 20",
@@ -60,6 +73,14 @@
     },
     {
       "type": "command",
+      "label": "No state: a host the monitor has never run on",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state clear",
+      "outputContains": [
+        "state cleared"
+      ]
+    },
+    {
+      "type": "command",
       "label": "A repository on a reserved .invalid host",
       "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh unreachable",
       "outputContains": [
@@ -68,29 +89,136 @@
     },
     {
       "type": "runComponent",
-      "label": "Unreachable repository: alert (plain apt-get update exits 0 here)",
-      "expectExitCode": 1,
+      "label": "Unreachable repository, first failed run: retried, then OK with the suppressed failure in the diagnostic",
       "outputContains": [
-        "STATUS=APT package list update failed, so this host may not be getting updates: E: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
+        "STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 1, failing for 0h0m; thresholds 2 run(s) and 4h): http://repo.invalid/ubuntu: E: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
         "<-Start Diagnostic->",
-        "apt-get update exited 100 (apt "
+        "Last successful update: never recorded.",
+        "apt-get update exited 100 (apt ",
+        "attempt 2 of 2",
+        "[transient] E: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease"
       ]
     },
     {
       "type": "runComponent",
-      "label": "Unreachable repository, apt too old for --error-on (dpkg-query says 2.0.6): alert, read from the warnings",
-      "expectExitCode": 1,
+      "label": "Same failure, apt too old for --error-on (dpkg-query says 2.0.6): second failed run, runs reached but not the hours, still OK",
       "variables": {
         "tcTestAptVersion": "2.0.6"
       },
       "outputContains": [
-        "STATUS=APT package list update failed, so this host may not be getting updates: W: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
-        "apt-get update exited 100 (apt 2.0.6):"
+        "STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 2, failing for 0h0m; thresholds 2 run(s) and 4h): http://repo.invalid/ubuntu: W: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
+        "apt-get update exited 100 (apt 2.0.6), attempt 2 of 2"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Same failure, hours test off: 3 runs reach FailureRunThreshold alone, alert",
+      "expectExitCode": 1,
+      "variables": {
+        "FailureHoursThreshold": "0"
+      },
+      "outputContains": [
+        "STATUS=APT package lists failing to update, threshold reached (failed run 3, failing for 0h0m; thresholds 2 run(s) and 0h): http://repo.invalid/ubuntu: E: Failed to fetch"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A streak of 5 failed runs that began in 2023",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state seed",
+      "outputContains": [
+        "state seeded"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Same failure, state past both thresholds: alert, naming the repository, the count and the duration",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=APT package lists failing to update, threshold reached (failed run 6, failing for ",
+        "thresholds 2 run(s) and 4h): http://repo.invalid/ubuntu: E: Failed to fetch http://repo.invalid/ubuntu/dists/stable/InRelease",
+        "<-Start Diagnostic->",
+        "Last successful update: 2023-11-",
+        "[transient] E: Failed to fetch"
       ]
     },
     {
       "type": "command",
       "label": "Back to the one good source",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh healthy",
+      "outputContains": [
+        "tc-test.list only"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Recovery after the streak: OK",
+      "outputContains": [
+        "STATUS=APT sources parse and package lists updated from 1 repository host(s)"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Recovery cleared the streak",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state show",
+      "outputContains": [
+        "failures=0",
+        "first_failure=0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A suite the repository does not have",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh nosuite",
+      "outputContains": [
+        "added a suite"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No Release file: persistent, alert on the first failed run, no retry",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=APT package lists failing to update, persistent error that will not clear by itself (failed run 1, failing for 0h0m): file:/var/tmp/tc-apt/repo: E: The repository 'file:/var/tmp/tc-apt/repo nosuch Release' does not have a Release file.",
+        "attempt 1 of 2",
+        "[persistent] E: The repository"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "A state file that is not one",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state corrupt",
+      "outputContains": [
+        "state corrupted"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The unreachable repository again",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh unreachable",
+      "outputContains": [
+        "added a repository on repo.invalid"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Corrupt state file: a new streak, said in the diagnostic, no crash",
+      "outputContains": [
+        "STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 1, failing for 0h0m;",
+        "State file /var/lib/tc-apt-update-monitor/state could not be read; a new streak was started."
+      ]
+    },
+    {
+      "type": "command",
+      "label": "The run rewrote the state file",
+      "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh state show",
+      "outputContains": [
+        "failures=1",
+        "last_success=0"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Back to the one good source, apt too old next",
       "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh healthy",
       "outputContains": [
         "tc-test.list only"
@@ -108,14 +236,17 @@
     },
     {
       "type": "runComponent",
-      "label": "apt-get update does not finish (timeout reports 124): alert",
+      "label": "apt-get update does not finish (timeout reports 124), both thresholds off: alert on the first failed run",
       "expectExitCode": 1,
       "variables": {
-        "tcTestTimeout": "1"
+        "tcTestTimeout": "1",
+        "FailureHoursThreshold": "0",
+        "FailureRunThreshold": "0"
       },
       "outputContains": [
-        "STATUS=APT package list update did not finish within 900s; a repository is hanging",
-        "<-Start Diagnostic->"
+        "STATUS=APT package lists failing to update, threshold reached (failed run 1, failing for 0h0m; thresholds 0 run(s) and 0h): E: apt-get update did not finish within 480s; a repository is hanging",
+        "<-Start Diagnostic->",
+        "attempt 2 of 2"
       ]
     },
     {
@@ -128,23 +259,26 @@
     },
     {
       "type": "runComponent",
-      "label": "Lock held past usrLockWaitSeconds=3: skipped, exit 0, naming the holder",
+      "label": "Lock held past usrLockWaitSeconds=3: a transient failure, OK below the thresholds, naming the holder",
       "variables": {
         "usrLockWaitSeconds": "3"
       },
       "outputContains": [
-        "STATUS=Skipped: another APT process held the package list lock for 3s (held by process ",
-        "(python3)); will check again next run"
+        "STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 2, ",
+        "E: Could not get lock /var/lib/apt/lists/lock. It is held by process ",
+        "(python3)",
+        "waited 3s for the list lock"
       ]
     },
     {
       "type": "runComponent",
-      "label": "Lock held, usrLockWaitSeconds=0: skipped at once",
+      "label": "Lock held, usrLockWaitSeconds=0: no wait",
       "variables": {
         "usrLockWaitSeconds": "0"
       },
       "outputContains": [
-        "STATUS=Skipped: another APT process held the package list lock for 0s (held by process "
+        "STATUS=OK for now: apt-get update failed, below the alert thresholds (failed run 3, ",
+        "waited 0s for the list lock"
       ]
     },
     {
@@ -188,6 +322,61 @@
       ]
     },
     {
+      "type": "runComponent",
+      "label": "FailureHoursThreshold -1 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "FailureHoursThreshold": "-1"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: FailureHoursThreshold must be a whole number of hours, 0 or more (0 = no hours test), got '-1'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "FailureHoursThreshold 1.5 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "FailureHoursThreshold": "1.5"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: FailureHoursThreshold must be a whole number of hours, 0 or more (0 = no hours test), got '1.5'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "FailureRunThreshold two is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "FailureRunThreshold": "two"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: FailureRunThreshold must be a whole number of runs, 0 or more (0 = no run test), got 'two'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "RetryDelaySeconds abc is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "RetryDelaySeconds": "abc"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: RetryDelaySeconds must be a whole number of seconds from 0 to 180, got 'abc'"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "RetryDelaySeconds 181 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "RetryDelaySeconds": "181"
+      },
+      "outputContains": [
+        "STATUS=Check could not run: RetryDelaySeconds must be a whole number of seconds from 0 to 180, got '181'"
+      ]
+    },
+    {
       "type": "command",
       "label": "No apt-get on the PATH: one result block, exit 0, nothing to check",
       "script": "tests/no-apt.sh",
@@ -218,10 +407,10 @@
     },
     {
       "type": "command",
-      "label": "Clean up: the runner's sources back, shims removed",
+      "label": "Clean up: the runner's sources back, shims and state removed",
       "run": "bash Monitors/apt-package-lists-failing-to-update-lin/tests/fixture.sh restore",
       "outputContains": [
-        "sources restored; shims left: 0; test sources left: 0"
+        "sources restored; state left: 0; shims left: 0; test sources left: 0"
       ]
     }
   ]

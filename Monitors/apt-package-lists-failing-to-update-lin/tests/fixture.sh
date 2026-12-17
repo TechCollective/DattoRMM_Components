@@ -7,15 +7,22 @@
 #   malformed-list     healthy, plus a .list line with no component (and a login whose password holds @ and /)
 #   malformed-sources  healthy, plus a deb822 file whose 2nd stanza has no Components
 #   unreachable        healthy, plus a repository on a reserved .invalid host
+#   nosuite            healthy, plus a suite the local repository does not have
+#   state clear        no state file: a host the monitor has never run on
+#   state seed         a streak of 5 failed runs that began in 2023 (tests/state-past-thresholds)
+#   state corrupt      a state file that is not one
+#   state show         print the state file
 #   lock SECONDS       healthy, plus a process holding the package list lock
 #   restore            undo setup: the runner's own sources back, shims removed
 # The shims read the run's input variables:
 #   tcTestTimeout=1     timeout reports the command timed out (124), running nothing
 #   tcTestAptVersion=V  dpkg-query reports apt version V
-# Everything it writes is under /var/tmp/tc-apt, /etc/apt and /usr/local/sbin.
+# Everything it writes is under /var/tmp/tc-apt, /etc/apt, /usr/local/sbin and
+# /var/lib/tc-apt-update-monitor.
 set -u
 D=/var/tmp/tc-apt
 L=/etc/apt/sources.list.d
+S=/var/lib/tc-apt-update-monitor
 
 baseline() {
 	[ -f "$D/holder.pid" ] && kill "$(cat "$D/holder.pid")" 2>/dev/null
@@ -64,6 +71,19 @@ unreachable)
 	baseline
 	echo 'deb [trusted=yes] http://repo.invalid/ubuntu stable main' > "$L/tc-test-bad.list"
 	echo "added a repository on repo.invalid" ;;
+nosuite)
+	baseline
+	echo "deb file:$D/repo nosuch main" > "$L/tc-test-bad.list"
+	echo "added a suite the repository does not have" ;;
+state)
+	install -d -m 700 "$S"
+	case "${2:-}" in
+	clear) rm -f "$S/state"; echo "state cleared" ;;
+	seed) cp "$(dirname "$0")/state-past-thresholds" "$S/state" && echo "state seeded" ;;
+	corrupt) printf 'failures=many\n\0\1garbage\n' > "$S/state"; echo "state corrupted" ;;
+	show) cat "$S/state" 2>/dev/null || echo "no state file" ;;
+	*) echo "unknown state action: ${2:-}"; exit 1 ;;
+	esac ;;
 lock)
 	baseline
 	# APT locks with fcntl, so flock(1) would not block it.
@@ -81,8 +101,8 @@ restore)
 	[ -f "$D/saved/sources.list" ] && mv "$D/saved/sources.list" /etc/apt/sources.list
 	find "$D/saved/sources.list.d" -mindepth 1 -maxdepth 1 -exec mv {} "$L/" \;
 	rm -f /usr/local/sbin/timeout /usr/local/sbin/dpkg-query
-	rm -rf "$D"
-	echo "sources restored; shims left: $(grep -l tc-test-shim /usr/local/sbin/* 2>/dev/null | wc -l); test sources left: $(find "$L" -name 'tc-test*' | wc -l)" ;;
+	rm -rf "$D" "$S"
+	echo "sources restored; state left: $(find "$S" 2>/dev/null | wc -l); shims left: $(grep -l tc-test-shim /usr/local/sbin/* 2>/dev/null | wc -l); test sources left: $(find "$L" -name 'tc-test*' | wc -l)" ;;
 *)
 	echo "unknown fixture: ${1:-}"; exit 1 ;;
 esac
