@@ -3,7 +3,7 @@
     "name": "APT - Package Lists Failing to Update [Lin]",
     "category": "monitors",
     "description": "Alerts when apt-get update fails: at once for errors that won't clear by themselves, after run and hour thresholds for network blips. Refreshes package lists each run.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/apt-package-lists-failing-to-update-lin",
-    "uid": "",
+    "uid": "72a88f2a-d190-4fda-b4b4-fb9da55e14ba",
     "hash": "",
     "version": "1",
     "timeout": "1800",
