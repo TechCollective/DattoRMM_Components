@@ -1,6 +1,6 @@
 {
   "platforms": ["linux"],
-  "description": "The Debian branch, on the Ubuntu runner. A real unattended-upgrade --dry-run just now is healthy; a last run 30 hours ago is WARNING (exit 1) and 3 days ago CRITICAL (exit 2), naming when it ran. Just after rotation (empty log, last run in .1.gz, an older one in .2.gz) the newest rotated file is read and it is healthy. TERM mid-run still prints one fallback result block, within 5 seconds. On a system that is not Debian-based (a Fedora os-release swapped in) it reports OK and checks nothing. The runner's own log directory, its os-release, and the package if the test installed it, are put back at the end.",
+  "description": "On the Ubuntu runner, with the 12-hourly schedule planted as the install component writes it. A real unattended-upgrade --dry-run just now is healthy. A last run 30 hours ago alerts (exit 1) with the age, the limit and what to do; the same run is healthy with usrMaxAgeHours=48, and a usrMaxAgeHours that is not a number is refused. Just after rotation the newest rotated log is read. The schedule check fails three ways, each naming what is wrong and the component to run: a setting in our apt file changed, a later drop-in overriding the timer's calendar while our files are intact, and none of our files present. TERM mid-run still prints one fallback result block, within 5 seconds. With no apt timers, and on a system that is not Debian-based (a Fedora os-release swapped in), it reports OK and checks nothing. The runner's own log directory, os-release and timers, and the package if the test installed it, are put back at the end.",
   "steps": [
     {
       "type": "command",
@@ -10,10 +10,16 @@
       "outputContains": ["INFO"]
     },
     {
+      "type": "command",
+      "label": "Put the 12-hourly schedule in place",
+      "script": "tests/plant-schedule.sh",
+      "outputContains": ["OnCalendar=*-*-* 00,12:00:00 UTC", "OnCalendar=*-*-* 11,23:30:00 UTC", "planted"]
+    },
+    {
       "type": "runComponent",
-      "label": "Ran just now: healthy",
+      "label": "Ran just now, schedule in place: healthy",
       "expectExitCode": 0,
-      "outputContains": ["Status=OK"]
+      "outputContains": ["STATUS=OK: unattended-upgrades last ran less than an hour ago", "(limit 26 hours) and the 12-hourly schedule is in place"]
     },
     {
       "type": "command",
@@ -22,20 +28,28 @@
     },
     {
       "type": "runComponent",
-      "label": "30 hours: WARNING",
+      "label": "30 hours, limit 26: alert with the age and what to do",
       "expectExitCode": 1,
-      "outputContains": ["Status=WARNING", "unattended-upgrades last ran at"]
-    },
-    {
-      "type": "command",
-      "label": "Last run 3 days ago",
-      "run": "printf '%s,000 INFO Starting unattended upgrades script\\n' \"$(date -d '3 days ago' '+%F %T')\" > /var/log/unattended-upgrades/unattended-upgrades.log"
+      "outputContains": [
+        "STATUS=unattended-upgrades last ran 30 hours ago",
+        "over the 26-hour limit, although the 12-hourly schedule is in place",
+        "systemctl status apt-daily-upgrade.service",
+        "<-Start Diagnostic->"
+      ]
     },
     {
       "type": "runComponent",
-      "label": "3 days: CRITICAL",
-      "expectExitCode": 2,
-      "outputContains": ["Status=CRITICAL", "unattended-upgrades last ran at"]
+      "label": "30 hours, usrMaxAgeHours=48: healthy",
+      "variables": { "usrMaxAgeHours": "48" },
+      "expectExitCode": 0,
+      "outputContains": ["STATUS=OK: unattended-upgrades last ran 30 hours ago", "(limit 48 hours)"]
+    },
+    {
+      "type": "runComponent",
+      "label": "usrMaxAgeHours not a number: refused",
+      "variables": { "usrMaxAgeHours": "soon" },
+      "expectExitCode": 1,
+      "outputContains": ["STATUS=Check could not run: usrMaxAgeHours must be a whole number of hours from 1 to 9999, got 'soon'"]
     },
     {
       "type": "command",
@@ -46,7 +60,59 @@
       "type": "runComponent",
       "label": "Just rotated: the newest rotated log (.1.gz) is read, healthy",
       "expectExitCode": 0,
-      "outputContains": ["Status=OK"]
+      "outputContains": ["STATUS=OK: unattended-upgrades last ran 2 hours ago"]
+    },
+    {
+      "type": "command",
+      "label": "Our apt file edited: Unattended-Upgrade back to \"1\"",
+      "run": "sed -i 's/Unattended-Upgrade \"always\"/Unattended-Upgrade \"1\"/' /etc/apt/apt.conf.d/52techcollective-periodic && cat /etc/apt/apt.conf.d/52techcollective-periodic",
+      "outputContains": ["Unattended-Upgrade \"1\""]
+    },
+    {
+      "type": "runComponent",
+      "label": "Apt setting changed: alert names the file and the setting, and the component to run",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=The 12-hourly unattended-upgrades schedule is not in place: /etc/apt/apt.conf.d/52techcollective-periodic does not hold the expected settings; APT::Periodic::Unattended-Upgrade is \"1\", expected \"always\". To fix: run Ubuntu Unattended Upgrades [LIN] (install)."
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Schedule back in place",
+      "script": "tests/plant-schedule.sh",
+      "outputContains": ["planted"]
+    },
+    {
+      "type": "command",
+      "label": "A later drop-in moves apt-daily-upgrade.timer back to daily; our files are intact",
+      "script": "tests/override-calendar.sh",
+      "outputContains": ["OnCalendar=*-*-* 00:00:00"]
+    },
+    {
+      "type": "runComponent",
+      "label": "Calendar overridden: alert names the timer and both calendars",
+      "expectExitCode": 1,
+      "outputContains": [
+        "STATUS=The 12-hourly unattended-upgrades schedule is not in place: apt-daily-upgrade.timer runs on '*-*-* 00:00:00', expected '*-*-* 00,12:00:00 UTC'. To fix: run Ubuntu Unattended Upgrades [LIN] (install)."
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Never installed: none of our three files",
+      "script": "tests/remove-schedule.sh",
+      "outputContains": ["removed"]
+    },
+    {
+      "type": "runComponent",
+      "label": "Never installed: alert names each missing file and the component to run",
+      "expectExitCode": 1,
+      "outputContains": [
+        "/etc/apt/apt.conf.d/52techcollective-periodic is missing",
+        "/etc/systemd/system/apt-daily.timer.d/techcollective.conf is missing",
+        "/etc/systemd/system/apt-daily-upgrade.timer.d/techcollective.conf is missing",
+        "expected \"always\"",
+        "To fix: run Ubuntu Unattended Upgrades [LIN] (install)."
+      ]
     },
     {
       "type": "command",
@@ -55,10 +121,23 @@
       "outputContains": [
         "exit status: 143.",
         "result within 5 seconds of TERM",
-        "Status=UNKNOWN: check failed before it could decide (stopped by a signal)",
-        "start markers: 1, end markers: 1, Status lines: 1"
+        "STATUS=Check failed before it could decide (stopped by a signal)",
+        "start markers: 1, end markers: 1, STATUS lines: 1"
       ],
       "timeoutSeconds": 60
+    },
+    {
+      "type": "command",
+      "label": "No apt timers: both unit files set aside",
+      "script": "tests/hide-timers.sh",
+      "outputContains": ["LoadState=not-found"],
+      "outputNotContains": ["LoadState=loaded"]
+    },
+    {
+      "type": "runComponent",
+      "label": "No apt timers: OK, nothing checked",
+      "expectExitCode": 0,
+      "outputContains": ["STATUS=OK: this host has no apt-daily.timer"]
     },
     {
       "type": "command",
@@ -70,7 +149,7 @@
       "type": "runComponent",
       "label": "Not a Debian system: OK, nothing checked",
       "expectExitCode": 0,
-      "outputContains": ["Status=OK: not a Debian-based system (Fedora Linux 41); nothing to check"]
+      "outputContains": ["STATUS=OK: not a Debian-based system (Fedora Linux 41); nothing to check"]
     },
     {
       "type": "command",

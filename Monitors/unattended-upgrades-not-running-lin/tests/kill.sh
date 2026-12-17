@@ -17,6 +17,6 @@ rc=$?; s=$((SECONDS - t0))
 echo "exit status: $rc. Result $s seconds after TERM."
 [ "$s" -le 5 ] && echo "result within 5 seconds of TERM"
 cat "$out"
-echo "start markers: $(grep -c '^<-Start Result->$' "$out"), end markers: $(grep -c '^<-End Result->$' "$out"), Status lines: $(grep -c '^Status=' "$out")"
+echo "start markers: $(grep -c '^<-Start Result->$' "$out"), end markers: $(grep -c '^<-End Result->$' "$out"), STATUS lines: $(grep -c '^STATUS=' "$out")"
 pkill -x tac || true
 rm -f "$log"
