@@ -34,6 +34,8 @@
          Also: this Windows has no NetSecurity module (older than 2012).
 
     Prints exactly one STATUS=<word> line, last.
+
+    Test hook: TC_TEST_NO_IIS=1 makes it behave as if IIS were not installed.
 #>
 $ErrorActionPreference = 'Stop'
 
@@ -194,7 +196,8 @@ if (-not (Get-Command New-NetFirewallRule -ErrorAction SilentlyContinue)) {
 }
 
 # -------------------------------------------------------------------- state
-$iis = Get-Service W3SVC -ErrorAction SilentlyContinue
+# TC_TEST_NO_IIS=1 is a test hook: act as if IIS were absent (CI runners ship with IIS).
+$iis = if ($env:TC_TEST_NO_IIS -eq '1') { $null } else { Get-Service W3SVC -ErrorAction SilentlyContinue }
 $existing = Get-ContainmentRule
 
 try {

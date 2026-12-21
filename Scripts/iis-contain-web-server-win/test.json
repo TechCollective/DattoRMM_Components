@@ -2,7 +2,7 @@
   "platforms": [
     "windows"
   ],
-  "description": "Proves bad input is refused; that a device without IIS is left alone; that on a runner with IIS and an extra site binding, Contain blocks 80, 443 and the bound port from all sources, blocks w3wp.exe outbound, replaces an older containment rule instead of duplicating it, and writes the UDF; that a second run is harmless; that Internet only scopes the rule to non-private addresses; that a disabled firewall is reported as INEFFECTIVE with exit 2; and that Release removes every rule. Whether remote traffic is really blocked, and that the Datto agent stays online, needs a real LAN and is Tier 2.",
+  "description": "Proves bad input is refused; that a device without IIS (simulated with TC_TEST_NO_IIS, because the runner ships with IIS) is left alone; that on a runner with IIS and an extra site binding, Contain blocks 80, 443 and the bound port from all sources, blocks w3wp.exe outbound, replaces an older containment rule instead of duplicating it, and writes the UDF; that a second run is harmless; that Internet only scopes the rule to non-private addresses; that a disabled firewall is reported as INEFFECTIVE with exit 2; and that Release removes every rule. Whether remote traffic is really blocked, and that the Datto agent stays online, needs a real LAN and is Tier 2.",
   "variables": {
     "usrMode": "check",
     "usrScope": "all",
@@ -63,18 +63,22 @@
     },
     {
       "type": "runComponent",
-      "label": "Check without IIS: nothing to contain",
+      "label": "Check without IIS (simulated): nothing to contain",
       "expectExitCode": 0,
       "outputContains": [
         "STATUS=NOT_INSTALLED"
-      ]
+      ],
+      "variables": {
+        "TC_TEST_NO_IIS": "1"
+      }
     },
     {
       "type": "runComponent",
-      "label": "Contain without IIS changes nothing",
+      "label": "Contain without IIS (simulated) changes nothing",
       "expectExitCode": 0,
       "variables": {
-        "usrMode": "contain"
+        "usrMode": "contain",
+        "TC_TEST_NO_IIS": "1"
       },
       "outputContains": [
         "IIS is not installed",
@@ -83,7 +87,15 @@
     },
     {
       "type": "command",
-      "label": "Install IIS with ASP.NET, bind a site to port 8081, turn the firewall on",
+      "label": "Contain without IIS left no rules behind",
+      "script": "tests/expect-released.ps1",
+      "outputContains": [
+        "OK"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Make sure IIS with ASP.NET is installed (the runner may already have it), bind a site to port 8081, turn the firewall on",
       "script": "tests/setup-iis.ps1",
       "timeoutSeconds": 1200,
       "outputContains": [
