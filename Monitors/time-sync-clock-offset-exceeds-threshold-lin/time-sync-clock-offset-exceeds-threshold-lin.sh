@@ -6,6 +6,7 @@
 # Asks whichever time service is running, in this order: chronyd (chronyc),
 # ntpd or ntpsec (ntpq), systemd-timesyncd (timedatectl timesync-status).
 # Those report their own measured offset, so the monitor makes no network call.
+# A service that is running but does not answer is judged on the kernel sync flag.
 #
 # Input variables:
 #   usrThreshold  whole seconds of offset that alert, 1-86400 (default 60)
@@ -61,27 +62,46 @@ have awk || { emit_result "Check could not run: awk not found in PATH"; exit 1; 
 
 #------------------------------------------------------------ read the offset
 
-strSource="" strOffset="" strUnsynced="" strRaw=""
+strSource="" strOffset="" strUnsynced="" strRaw="" strTried=""
+
+note() { strTried="${strTried}${strTried:+; }$1"; }
+
+# ask <tool> [args]: 0 with the answer in strRaw, else 1 with the reason noted.
+ask() {
+	local rc
+	have "$1" || { note "$1: not installed"; return 1; }
+	strRaw="$(guard "$@" 2>&1)"
+	rc=$?
+	case "$rc" in
+		0) return 0 ;;
+		124) note "$1: no answer within 10s" ;;
+		*) note "$1: failed (exit ${rc}): ${strRaw%%$'\n'*}" ;;
+	esac
+	return 1
+}
 
 # chronyc -c tracking: CSV, field 5 is System time (seconds), field 14 Leap status.
 # Fails with "506 Cannot talk to daemon" when chronyd is not running.
-if [ -z "$strSource" ] && have chronyc && strRaw="$(guard chronyc -c tracking 2>&1)"; then
+if ask chronyc -c tracking; then
 	strSource="chronyd"
 	strOffset="$(printf '%s\n' "$strRaw" | awk -F, 'NR==1 && NF>=14 {print $5}')"
 	case "$strRaw" in *"Not synchronised"*) strUnsynced="chronyd reports Leap status: Not synchronised" ;; esac
 fi
 
 # ntpq rv 0: offset in milliseconds; leap=11 means not synchronised.
-if [ -z "$strSource" ] && have ntpq && strRaw="$(guard ntpq -c 'rv 0 offset,leap' 2>&1)" \
-	&& printf '%s' "$strRaw" | grep -q 'offset='; then
-	strSource="ntpd"
-	strOffset="$(printf '%s' "$strRaw" | tr ',' '\n' | awk -F= '$1 ~ /offset$/ {print $2 / 1000; exit}')"
-	case "$strRaw" in *leap=11*) strUnsynced="ntpd reports leap=11 (not synchronised)" ;; esac
+if [ -z "$strSource" ] && ask ntpq -c 'rv 0 offset,leap'; then
+	if printf '%s' "$strRaw" | grep -q 'offset='; then
+		strSource="ntpd"
+		strOffset="$(printf '%s' "$strRaw" | tr ',' '\n' | awk -F= '$1 ~ /offset$/ {print $2 / 1000; exit}')"
+		case "$strRaw" in *leap=11*) strUnsynced="ntpd reports leap=11 (not synchronised)" ;; esac
+	else
+		note "ntpq: answered without an offset: ${strRaw%%$'\n'*}"
+	fi
 fi
 
 # timedatectl timesync-status: "Offset: -49.131ms", or e.g. "+1min 3.2s".
 # Fails unless systemd-timesyncd is running; needs systemd 239 or later.
-if [ -z "$strSource" ] && have timedatectl && strRaw="$(guard timedatectl timesync-status 2>&1)"; then
+if [ -z "$strSource" ] && ask timedatectl timesync-status; then
 	strSource="systemd-timesyncd"
 	strOffset="$(printf '%s\n' "$strRaw" | awk '
 		$1 == "Offset:" {
@@ -103,17 +123,29 @@ if [ "$strKernelSync" = "no" ]; then
 	strUnsynced="${strUnsynced:-timedatectl reports NTPSynchronized=no}"
 fi
 
+# A service can be running and not answer its tool (ntpq hanging), so look for
+# the process too. NTPsec's is ntpd; the kernel cuts names to 15 characters.
+strRunning="$(have pgrep && pgrep -lx 'chronyd|ntpd|systemd-timesyn' 2>/dev/null | awk '{print $2}' | sort -u | tr '\n' ' ')"
+strRunning="${strRunning% }"
+
 #------------------------------------------------------------ decide
 
-# e.g. timesyncd on systemd older than 239, or openntpd: synced, offset unreadable.
-if [ -z "$strSource" ] && [ "$strKernelSync" = "yes" ]; then
-	emit_result "OK - clock synchronised (timedatectl NTPSynchronized=yes); no chronyd, ntpd or timesyncd offset to read"
-	exit 0
-fi
-
 if [ -z "$strSource" ]; then
-	alert "no running time sync service found (looked for chronyd, ntpd and systemd-timesyncd); the clock is not being kept in sync" \
-		"chronyc: $(have chronyc && echo present || echo absent), ntpq: $(have ntpq && echo present || echo absent), timedatectl: $(have timedatectl && echo present || echo absent). Last error: ${strRaw:-none}"
+	strDiag="Time service processes running: ${strRunning:-none of chronyd, ntpd, systemd-timesyncd}. Kernel sync flag (timedatectl NTPSynchronized): ${strKernelSync:-not readable}. Offset queries: ${strTried}"
+	# e.g. timesyncd on systemd older than 239, openntpd, or a daemon not answering.
+	if [ "$strKernelSync" = "yes" ]; then
+		emit_result "OK - clock synchronised (timedatectl NTPSynchronized=yes); ${strRunning:-no chronyd, ntpd or timesyncd} running, offset not read (${strTried})"
+		exit 0
+	fi
+	if [ -z "$strRunning" ]; then
+		alert "no running time sync service found (looked for chronyd, ntpd and systemd-timesyncd); the clock is not being kept in sync" "$strDiag"
+	fi
+	if [ -n "$strUnsynced" ]; then
+		alert "clock is not synchronised (${strRunning} running, offset not readable): ${strUnsynced}" "$strDiag"
+	fi
+	# A query that fails or hangs is not an alert by itself.
+	emit_result "OK - ${strRunning} running; offset and sync state could not be read (${strTried})"
+	exit 0
 fi
 
 if [ -n "$strUnsynced" ]; then

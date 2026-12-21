@@ -3,7 +3,7 @@
     "name": "Time Sync - Clock Offset Exceeds Threshold [Lin]",
     "category": "monitors",
     "description": "Alerts when the clock is not synchronised, or is more than a set number of seconds off NTP time, per chronyd, ntpd or systemd-timesyncd. Read-only.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Monitors/time-sync-clock-offset-exceeds-threshold-lin",
-    "uid": "01638a93-cd93-4e39-8b26-71d1191c40ff",
+    "uid": "4efdab3d-2876-41ae-8ea3-3043771eacad",
     "hash": "",
     "version": "2",
     "timeout": "120",
