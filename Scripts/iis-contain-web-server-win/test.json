@@ -1,0 +1,290 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Proves bad input is refused; that a device without IIS is left alone; that on a runner with IIS and an extra site binding, Contain blocks 80, 443 and the bound port from all sources, blocks w3wp.exe outbound, replaces an older containment rule instead of duplicating it, and writes the UDF; that a second run is harmless; that Internet only scopes the rule to non-private addresses; that a disabled firewall is reported as INEFFECTIVE with exit 2; and that Release removes every rule. Whether remote traffic is really blocked, and that the Datto agent stays online, needs a real LAN and is Tier 2.",
+  "variables": {
+    "usrMode": "check",
+    "usrScope": "all",
+    "usrOutbound": "yes",
+    "usrExtraPorts": "",
+    "usrUdfNumber": "27"
+  },
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "Unknown usrMode is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMode": "block"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrMode"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A port that is not a number is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMode": "contain",
+        "usrExtraPorts": "8080;calc"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrExtraPorts"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Port 70000 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrMode": "contain",
+        "usrExtraPorts": "70000"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrExtraPorts"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "UDF number 301 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": "301"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Check without IIS: nothing to contain",
+      "expectExitCode": 0,
+      "outputContains": [
+        "STATUS=NOT_INSTALLED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Contain without IIS changes nothing",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "IIS is not installed",
+        "STATUS=NOT_INSTALLED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Install IIS with ASP.NET, bind a site to port 8081, turn the firewall on",
+      "script": "tests/setup-iis.ps1",
+      "timeoutSeconds": 1200,
+      "outputContains": [
+        "IIS ready"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Check with IIS: not contained, sees the 8081 binding",
+      "expectExitCode": 0,
+      "outputContains": [
+        "IIS is installed",
+        "port 8081",
+        "STATUS=NOT_CONTAINED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Plant the rule the isolation-restore tool adds",
+      "run": "New-NetFirewallRule -DisplayName 'TC Web Containment - Block inbound web' -Direction Inbound -Action Block -Protocol TCP -LocalPort 80,443 | Out-Null; 'planted'",
+      "outputContains": [
+        "planted"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Contain: replaces the planted rule and blocks 80, 443, 8081",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "Replacing rule 'TC Web Containment - Block inbound web'",
+        "Blocked inbound TCP 80, 443, 8081 from all sources",
+        "w3wp.exe",
+        "STATUS=CONTAINED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "One inbound rule on 80, 443, 8081 from any address, plus a w3wp.exe outbound rule",
+      "script": "tests/expect-contained-all.ps1",
+      "outputContains": [
+        "OK"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "Contain wrote CONTAINED to the UDF",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom27",
+      "matches": "^IIS CONTAINED 80,443,8081 \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "runComponent",
+      "label": "Second Contain run is harmless",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "STATUS=CONTAINED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Still exactly one inbound rule after the second run",
+      "script": "tests/expect-contained-all.ps1",
+      "outputContains": [
+        "OK"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Check reports contained",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Rule present",
+        "STATUS=CONTAINED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Contain, Internet only, with extra port 8443",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain",
+        "usrScope": "internet",
+        "usrExtraPorts": "8443"
+      },
+      "outputContains": [
+        "addresses outside the private ranges",
+        "8443",
+        "STATUS=CONTAINED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Inbound rule covers 8443 and only non-private addresses",
+      "script": "tests/expect-contained-internet.ps1",
+      "outputContains": [
+        "OK"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Turn the firewall off",
+      "run": "Set-NetFirewallProfile -All -Enabled False; 'firewall off'",
+      "outputContains": [
+        "firewall off"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Contain with the firewall off is INEFFECTIVE, exit 2",
+      "expectExitCode": 2,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "Windows Firewall is OFF",
+        "STATUS=INEFFECTIVE"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Check with the firewall off is INEFFECTIVE, exit 2",
+      "expectExitCode": 2,
+      "outputContains": [
+        "STATUS=INEFFECTIVE"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Turn the firewall back on",
+      "run": "Set-NetFirewallProfile -All -Enabled True; 'firewall on'",
+      "outputContains": [
+        "firewall on"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Release removes the rules",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "release"
+      },
+      "outputContains": [
+        "Removed rule",
+        "STATUS=RELEASED"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "No containment rules left",
+      "script": "tests/expect-released.ps1",
+      "outputContains": [
+        "OK"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "Release wrote RELEASED to the UDF",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom27",
+      "matches": "^IIS RELEASED \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "runComponent",
+      "label": "Second Release run is harmless",
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "release"
+      },
+      "outputContains": [
+        "STATUS=NOTHING_TO_RELEASE"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Tier 2: on an internal IIS server, after Contain a browser on another LAN device cannot open the site, and the device stays online in Datto RMM with Web Remote and ScreenConnect working",
+      "tier": 2,
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "STATUS=CONTAINED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Tier 2: on an internal Windows Server 2012 R2 IIS server (PowerShell 4.0), Contain then Release both succeed",
+      "tier": 2,
+      "expectExitCode": 0,
+      "variables": {
+        "usrMode": "contain"
+      },
+      "outputContains": [
+        "STATUS=CONTAINED"
+      ]
+    }
+  ]
+}

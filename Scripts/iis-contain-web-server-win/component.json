@@ -1,0 +1,85 @@
+{
+  "general": {
+    "name": "IIS - Contain Web Server [Win]",
+    "category": "scripts",
+    "description": "Firewall-blocks inbound web traffic to IIS and w3wp.exe internet access, so an unpatchable server stays monitored. Check only reports.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/iis-contain-web-server-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "600",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "iis-contain-web-server-win.ps1",
+  "variables": [
+    {
+      "name": "usrMode",
+      "type": "map",
+      "direction": "false",
+      "description": "Check = report only. Contain = add or refresh the firewall rules. Release = remove them.",
+      "defaultVal": "Check",
+      "options": [
+        {
+          "name": "Check",
+          "value": "check"
+        },
+        {
+          "name": "Contain",
+          "value": "contain"
+        },
+        {
+          "name": "Release",
+          "value": "release"
+        }
+      ]
+    },
+    {
+      "name": "usrScope",
+      "type": "map",
+      "direction": "false",
+      "description": "Who is blocked from the web ports. Internet only keeps LAN users working, but not if a LAN proxy fronts the site.",
+      "defaultVal": "All sources",
+      "options": [
+        {
+          "name": "All sources",
+          "value": "all"
+        },
+        {
+          "name": "Internet only",
+          "value": "internet"
+        }
+      ]
+    },
+    {
+      "name": "usrOutbound",
+      "type": "map",
+      "direction": "false",
+      "description": "Yes = stop the IIS worker process (w3wp.exe) reaching the internet. LAN addresses stay reachable.",
+      "defaultVal": "Yes",
+      "options": [
+        {
+          "name": "Yes",
+          "value": "yes"
+        },
+        {
+          "name": "No",
+          "value": "no"
+        }
+      ]
+    },
+    {
+      "name": "usrExtraPorts",
+      "type": "string",
+      "direction": "false",
+      "description": "Extra TCP ports to block, separated by commas (e.g. 8530,8531). 80, 443 and IIS site ports are always blocked.",
+      "defaultVal": ""
+    },
+    {
+      "name": "usrUdfNumber",
+      "type": "string",
+      "direction": "false",
+      "description": "UDF 1-300 to write the result to (e.g. IIS CONTAINED 80,443 2026-12-21). Blank = no UDF.",
+      "defaultVal": ""
+    }
+  ]
+}
