@@ -3,13 +3,17 @@
 # They read the run's input variables:
 #   tcTestSource  chrony | ntp | timesyncd | none  (which service is "running")
 #   tcTestOffset  the offset in that service's own format
-#   tcTestSynced  yes | no  (timedatectl NTPSynchronized; chrony leap status)
+#   tcTestSynced  yes | no | unknown  (timedatectl NTPSynchronized, unknown = the
+#                 call fails; chrony leap status)
 #   tcTestHang=1  chronyc never answers
+#   tcTestNtpqHang=1  ntpq never answers
+#   tcTestRunning  the time service process pgrep finds, e.g. ntpd (default none)
 set -e
-for t in chronyc ntpq timedatectl; do
+for t in chronyc ntpq timedatectl pgrep; do
 	test "$(command -v $t || true)" != /usr/local/sbin/$t
 done
 real_tdc=$(command -v timedatectl || echo /bin/false)
+real_pgrep=$(command -v pgrep || echo /bin/false)
 cat >/usr/local/sbin/chronyc <<'SHIM'
 #!/bin/sh
 # tc-test-shim
@@ -21,6 +25,7 @@ SHIM
 cat >/usr/local/sbin/ntpq <<'SHIM'
 #!/bin/sh
 # tc-test-shim
+[ "${tcTestNtpqHang:-}" = 1 ] && exec sleep 600
 [ "${tcTestSource:-}" = ntp ] || { echo 'ntpq: read: Connection refused'; exit 1; }
 leap=00; [ "${tcTestSynced:-yes}" = no ] && leap=11
 echo "leap=$leap, offset=${tcTestOffset:-0.123}"
@@ -29,7 +34,9 @@ cat >/usr/local/sbin/timedatectl <<SHIM
 #!/bin/sh
 # tc-test-shim
 case "\$*" in
-"show -p NTPSynchronized --value") echo "\${tcTestSynced:-yes}" ;;
+"show -p NTPSynchronized --value")
+	[ "\${tcTestSynced:-}" = unknown ] && exit 1
+	echo "\${tcTestSynced:-yes}" ;;
 timesync-status)
 	[ "\${tcTestSource:-}" = timesyncd ] || { echo 'Failed to query server: Unit dbus-org.freedesktop.timesync1.service not found.' >&2; exit 1; }
 	echo '       Server: 192.0.2.10 (ntp.example.com)'
@@ -39,5 +46,13 @@ timesync-status)
 *) exec $real_tdc "\$@" ;;
 esac
 SHIM
-chmod 755 /usr/local/sbin/chronyc /usr/local/sbin/ntpq /usr/local/sbin/timedatectl
+# The runner has a real time service; only the monitor's own pgrep call is faked.
+cat >/usr/local/sbin/pgrep <<SHIM
+#!/bin/sh
+# tc-test-shim
+[ "\$*" = "-lx chronyd|ntpd|systemd-timesyn" ] || exec $real_pgrep "\$@"
+[ -n "\${tcTestRunning:-}" ] || exit 1
+echo "4242 \$tcTestRunning"
+SHIM
+chmod 755 /usr/local/sbin/chronyc /usr/local/sbin/ntpq /usr/local/sbin/timedatectl /usr/local/sbin/pgrep
 echo "shims installed"

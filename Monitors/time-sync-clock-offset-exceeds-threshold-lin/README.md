@@ -16,7 +16,7 @@ synchronised, or is more than a set number of seconds off NTP time.
 |---|---|
 | `time-sync-clock-offset-exceeds-threshold-lin.sh` | The component body. Paste it into Datto; don't edit it there. |
 | `component.json` | Datto metadata and input variables; CI builds the `.cpt` from it. |
-| `test.json`, `tests/` | The Tier 1 test and its shims for `chronyc`, `ntpq` and `timedatectl`. |
+| `test.json`, `tests/` | The Tier 1 test and its shims for `chronyc`, `ntpq`, `timedatectl` and `pgrep`. |
 
 ## What it does
 
@@ -31,6 +31,11 @@ Asks the time service running on the machine for its own measured offset:
 It tries them in that order and uses the first one that answers. It then reads
 the kernel's sync flag (`timedatectl show -p NTPSynchronized`) where
 `timedatectl` exists, which works whichever service is keeping time.
+
+A service can be running and still not answer its tool (NTPsec's `ntpq` has
+been seen to hang). So it also looks for the service's process with `pgrep`
+(`chronyd`, `ntpd`, `systemd-timesyncd`; NTPsec's process is `ntpd`). A running
+service whose offset cannot be read is judged on the kernel's sync flag alone.
 
 **Read-only. No network call.** The services already measure the offset against
 their own servers; this only reads what they report.
@@ -89,13 +94,20 @@ default.
 | Synced, service has not reported an offset yet | Exit 0, `STATUS=OK - clock synchronised by …; offset not reported yet` |
 | Offset over the threshold | Exit 1, `STATUS=ALERT - clock is 75.500s off NTP time (chronyd), over the 60s threshold`, raw service output as the diagnostic |
 | Service reports the clock not synchronised | Exit 1, `STATUS=ALERT - clock is not synchronised (…)` |
-| No service readable, but `timedatectl` says synced | Exit 0, `STATUS=OK - clock synchronised (timedatectl NTPSynchronized=yes); …` |
-| No time service running | Exit 1, `STATUS=ALERT - no running time sync service found …`, which tools were present as the diagnostic |
+| No service readable, but `timedatectl` says synced | Exit 0, `STATUS=OK - clock synchronised (timedatectl NTPSynchronized=yes); ntpd running, offset not read (…)` |
+| Service running, offset not readable, `timedatectl` says not synced | Exit 1, `STATUS=ALERT - clock is not synchronised (ntpd running, offset not readable): …` |
+| Service running, neither offset nor sync flag readable | Exit 0, `STATUS=OK - ntpd running; offset and sync state could not be read (…)` |
+| No time service process, and `timedatectl` does not say synced | Exit 1, `STATUS=ALERT - no running time sync service found …` |
+
+The last three carry, as the diagnostic or in the result line: which service
+processes are running, the kernel flag's value, and each query tool's own
+result (not installed, no answer within 10s, or its error).
 | `awk` missing, or `usrThreshold` invalid | Exit 1, `STATUS=Check could not run: …` |
 | The script dies or is killed | Exit 1 (143 on TERM), `STATUS=Check failed before it could decide (…)`, from the EXIT trap |
 
 Each service call has a 10-second timeout where `timeout` exists, so a hung
-daemon moves the check on to the next service rather than hanging the job.
+daemon moves the check on to the next service rather than hanging the job. A
+query that times out is never an alert by itself.
 
 ## How to tell it worked
 
@@ -120,6 +132,11 @@ exits 0. The service named should be the one you expect for that distro.
 - **systemd older than 239** (CentOS 7, Ubuntu 18.04 has 237) has no
   `timesync-status`. With timesyncd there it reports OK on the kernel's sync
   flag alone, without an offset.
+- **A running service that does not answer is not measured.** With the kernel
+  flag at `yes` the monitor is OK without an offset, so a clock past the
+  threshold would go unseen there. The kernel flag also reads `no` for a few
+  minutes after ntpd steps the clock; on a machine where `ntpq` does not answer
+  that still alerts, as not synchronised.
 - Tested on Ubuntu 24.04 only. The chronyd and ntpd paths are tested against
   shims of their documented output, not the real daemons.
 

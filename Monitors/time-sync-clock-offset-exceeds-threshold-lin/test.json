@@ -2,11 +2,11 @@
   "platforms": [
     "linux"
   ],
-  "description": "Shims for chronyc, ntpq and timedatectl first on the root PATH stand in for each time service in its real output format. For each of chronyd, ntpd and systemd-timesyncd: a small offset is OK and one over the default 60s threshold alerts with exit 1, ntpd's milliseconds and timesyncd's '1min 3.2s' converted to seconds. A clock reported not synchronised alerts. No readable service is OK when the kernel says synced and alerts when it does not. A threshold of abc or 0 is refused with exit 1. TERM mid-run (chronyc hanging) still prints one fallback result block, within 5 seconds.",
+  "description": "Shims for chronyc, ntpq, timedatectl and pgrep first on the root PATH stand in for each time service in its real output format. For each of chronyd, ntpd and systemd-timesyncd: a small offset is OK and one over the default 60s threshold alerts with exit 1, ntpd's milliseconds and timesyncd's '1min 3.2s' converted to seconds. A clock reported not synchronised alerts. No readable service is OK when the kernel says synced and alerts when it does not. A running ntpd whose ntpq hangs (NTPsec) is OK when the kernel says synced or cannot be asked, and alerts as not synchronised when the kernel says so. A threshold of abc or 0 is refused with exit 1. TERM mid-run (chronyc hanging) still prints one fallback result block, within 5 seconds.",
   "steps": [
     {
       "type": "command",
-      "label": "Shims for chronyc, ntpq and timedatectl in /usr/local/sbin",
+      "label": "Shims for chronyc, ntpq, timedatectl and pgrep in /usr/local/sbin",
       "script": "tests/setup.sh",
       "outputContains": [
         "shims installed"
@@ -137,7 +137,52 @@
         "tcTestSynced": "no"
       },
       "outputContains": [
-        "STATUS=ALERT - no running time sync service found"
+        "STATUS=ALERT - no running time sync service found",
+        "Time service processes running: none of chronyd, ntpd, systemd-timesyncd. Kernel sync flag (timedatectl NTPSynchronized): no.",
+        "ntpq: failed (exit 1): ntpq: read: Connection refused"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "NTPsec: ntpd running, ntpq hanging, kernel says synced: OK",
+      "variables": {
+        "tcTestSource": "none",
+        "tcTestRunning": "ntpd",
+        "tcTestNtpqHang": "1"
+      },
+      "outputContains": [
+        "STATUS=OK - clock synchronised (timedatectl NTPSynchronized=yes); ntpd running, offset not read",
+        "ntpq: no answer within 10s"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "ntpd running, ntpq hanging, kernel says not synced: alert as not synchronised, not as no service",
+      "expectExitCode": 1,
+      "variables": {
+        "tcTestSource": "none",
+        "tcTestRunning": "ntpd",
+        "tcTestNtpqHang": "1",
+        "tcTestSynced": "no"
+      },
+      "outputContains": [
+        "STATUS=ALERT - clock is not synchronised (ntpd running, offset not readable): timedatectl reports NTPSynchronized=no",
+        "Time service processes running: ntpd.",
+        "ntpq: no answer within 10s"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "ntpd running, ntpq hanging, kernel flag unreadable: OK, a hung query is not an alert",
+      "variables": {
+        "tcTestSource": "none",
+        "tcTestRunning": "ntpd",
+        "tcTestNtpqHang": "1",
+        "tcTestSynced": "unknown"
+      },
+      "outputContains": [
+        "STATUS=OK - ntpd running; offset and sync state could not be read",
+        "ntpq: no answer within 10s"
       ]
     },
     {
