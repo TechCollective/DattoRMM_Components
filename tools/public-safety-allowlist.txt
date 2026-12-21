@@ -37,3 +37,9 @@ ubuntu.com                  # Canonical release dates, linked from the OS end-of
 debian.org                  # Debian release and LTS dates, linked from the OS end-of-support monitor README
 apple.com                   # Apple security releases page, linked from the OS end-of-support monitor README
 r.build                     # a PowerShell property ($r.Build) in the .NET Framework security update script, not a domain
+
+# Reserved ranges named in code, not anyone's address
+10.0.0.0                    # RFC 1918 private range, in the IIS containment script
+172.16.0.0                  # RFC 1918 private range, in the IIS containment script
+192.168.0.0                 # RFC 1918 private range, in the IIS containment script
+169.254.0.0                 # RFC 3927 link-local range, in the IIS containment script
