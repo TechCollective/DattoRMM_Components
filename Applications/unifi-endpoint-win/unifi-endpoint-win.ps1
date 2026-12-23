@@ -12,6 +12,13 @@
       * Gets the MSI from Ubiquiti's own download endpoint (latest release), or from
         the MSI attached to the component, depending on usrSource.
       * Refuses any MSI that is not Authenticode-signed by Ubiquiti.
+      * Before installing or updating, unpacks the MSI and reads which .NET
+        runtime its *.runtimeconfig.json files ask for. If that major version is
+        missing, or older than asked for (patch number included), installs the
+        latest patch from Microsoft (hash and signature checked). If it cannot,
+        stops there and leaves the installed version alone. Also run on
+        a device that is already current.
+      * Afterwards, checks that UniFi Endpoint's Windows service is running.
       * Reads the MSI's ProductVersion and compares it with what is installed:
           - not installed          -> install
           - installed, older       -> upgrade in place
@@ -32,7 +39,7 @@
     and still exits 0.
 
     Exit codes:
-      0 = success (installed, updated, already current, uninstalled)
+      0 = success (installed, updated, repaired, already current, uninstalled)
       1 = failure (see the DETAIL line and the msiexec log)
 
 .NOTES
@@ -59,6 +66,9 @@ $MsiLog        = Join-Path $LogDir ("msi-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
 # in the repo, under review.
 $VendorMsiUrl       = 'https://download.uid.ui.com/?app=DESKTOP-IDENTITY-STANDARD-WINDOWS-MSI'
 $ExpectedSignerOrg  = 'Ubiquiti'          # matched against the O= field of the signing certificate
+$ServiceName        = 'Identity Standard Service'
+# Microsoft's own .NET release feed: installer URLs and SHA512 hashes per version.
+$DotNetFeedUrl      = 'https://builds.dotnet.microsoft.com/dotnet/release-metadata'
 
 if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Force | Out-Null }
 
@@ -66,8 +76,8 @@ if (-not (Test-Path $LogDir)) { New-Item -Path $LogDir -ItemType Directory -Forc
 if ((Test-Path $TranscriptLog) -and ((Get-Item $TranscriptLog).Length -gt 5MB)) {
     Move-Item -Path $TranscriptLog -Destination "$TranscriptLog.old" -Force
 }
-# Keep the ten newest msiexec logs, and the ten newest installer-bundle logs.
-foreach ($pattern in @('msi-*.log', 'bundle-*.log')) {
+# Keep the ten newest logs of each kind.
+foreach ($pattern in @('msi-*.log', 'bundle-*.log', 'dotnet-*.log', 'unpack-*.log')) {
     Get-ChildItem -Path $LogDir -Filter $pattern -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -Skip 10 |
         Remove-Item -Force -ErrorAction SilentlyContinue
@@ -115,6 +125,7 @@ function Write-DattoResult {
 #region ------------------------- Input validation -----------------------------
 
 $exitCode = 0
+$script:RuntimeReboot = $false
 try { Start-Transcript -Path $TranscriptLog -Append -Force | Out-Null } catch { }
 
 try {
@@ -416,6 +427,196 @@ try {
 
 #endregion
 
+#region ------------------- .NET runtime UniFi Endpoint needs ------------------
+
+    # UniFi Endpoint 4.x is built on .NET and ships without it. Ubiquiti's MSI
+    # neither installs the runtime nor checks for it: on a device without it the
+    # service cannot start (msiexec logs error 1920 after a long wait), the new
+    # version is registered anyway, and users get a ".NET is required" prompt
+    # that needs admin rights. So the runtime goes in BEFORE UniFi is touched.
+
+    # The machine's real architecture, even from an emulated or 32-bit host.
+    function Get-NativeArch {
+        $k = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+        if ((Get-ItemProperty -Path $k).PROCESSOR_ARCHITECTURE -eq 'ARM64') { return 'arm64' }
+        return 'x64'
+    }
+
+    # What the apps in a folder ask for, from their own *.runtimeconfig.json:
+    # one entry per framework and major version, with the highest version asked.
+    # A self-contained app lists includedFrameworks instead and needs nothing.
+    function Get-RequiredRuntime {
+        param([string]$Folder)
+        $need = @{}
+        foreach ($f in @(Get-ChildItem -LiteralPath $Folder -Recurse -Filter '*.runtimeconfig.json' -File -ErrorAction SilentlyContinue)) {
+            $json = Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json
+            $opts = $json.PSObject.Properties['runtimeOptions']
+            if (-not $opts) { continue }
+            foreach ($prop in @('framework', 'frameworks')) {
+                $p = $opts.Value.PSObject.Properties[$prop]
+                if (-not $p) { continue }
+                foreach ($fw in @($p.Value)) {
+                    if ($fw.version -notmatch '^(\d+\.\d+\.\d+)') { throw "Cannot read the .NET version '$($fw.version)' in $($f.Name)." }
+                    $v   = [version]$Matches[1]
+                    $key = "$($fw.name)|$($v.Major)"
+                    if ((-not $need.ContainsKey($key)) -or ($v -gt $need[$key].Version)) {
+                        $need[$key] = [pscustomobject]@{ Name = [string]$fw.name; Version = $v }
+                    }
+                }
+            }
+        }
+        return @($need.Values | Sort-Object Name, Version)
+    }
+
+    # .NET never moves an app to a newer MAJOR version by default, so .NET 11
+    # does not satisfy an app that asks for 10: match the major, then at least
+    # the version asked for. The .deps.json check skips half-removed folders.
+    function Test-RuntimeInstalled {
+        param($Need)
+        $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+        $dir = Join-Path $programFiles "dotnet\shared\$($Need.Name)"
+        foreach ($d in @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue)) {
+            if ($d.Name -notmatch '^\d+\.\d+\.\d+$') { continue }   # previews
+            $v = [version]$d.Name
+            if (($v.Major -eq $Need.Version.Major) -and ($v -ge $Need.Version) -and
+                (Test-Path -LiteralPath (Join-Path $d.FullName "$($Need.Name).deps.json"))) { return $true }
+        }
+        return $false
+    }
+
+    # Installs Microsoft's latest patch of one major version. The Desktop Runtime
+    # installer carries the base runtime too, so it covers both frameworks.
+    function Install-DesktopRuntime {
+        param($Need)
+        $Version = $Need.Version
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $channel = "$($Version.Major).$($Version.Minor)"
+        $rid     = "win-$(Get-NativeArch)"
+        $meta    = Invoke-RestMethod -Uri "$DotNetFeedUrl/$channel/releases.json" -UseBasicParsing -TimeoutSec 60
+
+        $best = $null
+        foreach ($r in @($meta.releases)) {
+            $wd = $r.PSObject.Properties['windowsdesktop']
+            if (-not $wd -or -not $wd.Value -or ($wd.Value.version -notmatch '^\d+\.\d+\.\d+$')) { continue }
+            if ((-not $best) -or ([version]$wd.Value.version -gt [version]$best.version)) { $best = $wd.Value }
+        }
+        if (-not $best) { throw "Microsoft's release feed lists no .NET $channel Desktop Runtime." }
+        $file = @($best.files | Where-Object { $_.rid -eq $rid -and $_.name -like '*.exe' })[0]
+        if (-not $file) { throw "Microsoft's release feed has no $rid installer for .NET Desktop Runtime $($best.version)." }
+        $uri = [uri]$file.url
+        if ($uri.Scheme -ne 'https' -or $uri.Host -notlike '*.microsoft.com') { throw "Unexpected .NET download host '$($uri.Host)'." }
+
+        if (-not (Test-Path $DownloadDir)) { New-Item -Path $DownloadDir -ItemType Directory -Force | Out-Null }
+        $exe = Join-Path $DownloadDir "windowsdesktop-runtime-$rid.exe"
+        try {
+            Write-Diag "Downloading .NET Desktop Runtime $($best.version) ($rid) from Microsoft ($($uri.Host))"
+            Invoke-WebRequest -Uri $uri -OutFile $exe -UseBasicParsing -TimeoutSec 600
+            if ((Get-FileHash -LiteralPath $exe -Algorithm SHA512).Hash -ne $file.hash) { throw '.NET installer does not match the hash Microsoft published.' }
+            $sig = Get-AuthenticodeSignature -LiteralPath $exe
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+                throw ".NET installer is not validly signed by Microsoft (status $($sig.Status))."
+            }
+            # /install does nothing, and exits 0, when this version is registered
+            # but its files are gone. /repair puts the files back.
+            foreach ($action in @('install', 'repair')) {
+                $log = Join-Path $LogDir ("dotnet-{0:yyyyMMdd-HHmmss}-{1}.log" -f (Get-Date), $action)
+                $p = Start-Process -FilePath $exe -ArgumentList @("/$action", '/quiet', '/norestart', '/log', "`"$log`"") -PassThru
+                [void]$p.Handle   # without this, ExitCode can be empty once the process ends
+                if (-not $p.WaitForExit(600000)) { throw ".NET Desktop Runtime $action did not finish within 10 minutes. See $log" }
+                Write-Diag ".NET Desktop Runtime $($best.version) $action exit code: $($p.ExitCode)"
+                if (@(0, 1638, 1641, 3010) -notcontains $p.ExitCode) { throw ".NET Desktop Runtime $action failed (exit $($p.ExitCode)). See $log" }
+                if (@(1641, 3010) -contains $p.ExitCode) { $script:RuntimeReboot = $true }
+                if (Test-RuntimeInstalled $Need) { break }
+                if ($action -eq 'install') { Write-Diag 'The runtime is registered but its files are missing. Repairing it.' }
+            }
+        }
+        finally { Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue }
+    }
+
+    # Returns $true if anything had to be installed; throws if a need is not met.
+    function Install-RequiredRuntime {
+        param([string]$Folder, [string]$For)
+        $needs = @(Get-RequiredRuntime -Folder $Folder)
+        if ($needs.Count -eq 0) { Write-Diag "$For needs no separate .NET runtime."; return $false }
+        Write-Diag "$For needs: $(($needs | ForEach-Object { "$($_.Name) $($_.Version)" }) -join ', ')"
+        $missing = @($needs | Where-Object { -not (Test-RuntimeInstalled $_) })
+        if ($missing.Count -eq 0) { Write-Diag 'Required .NET runtime is already installed.'; return $false }
+
+        Write-Diag "Missing .NET runtime: $(($missing | ForEach-Object { "$($_.Name) $($_.Version)" }) -join ', ')"
+        foreach ($m in $missing) {
+            if (@('Microsoft.NETCore.App', 'Microsoft.WindowsDesktop.App') -notcontains $m.Name) {
+                throw "$For needs $($m.Name) $($m.Version), which this component cannot install."
+            }
+            if (Test-RuntimeInstalled $m) { continue }   # an earlier pass covered it
+            Install-DesktopRuntime -Need $m
+            if (-not (Test-RuntimeInstalled $m)) { throw "The .NET installer finished, but $($m.Name) $($m.Version) is still missing." }
+        }
+        Write-Diag 'Required .NET runtime installed and verified.'
+        return $true
+    }
+
+    # Unpack the MSI (an administrative install: files only, nothing registered)
+    # to read what the NEW version needs while the old one is still in place.
+    function Install-RuntimeForMsi {
+        param([string]$MsiPath, [string]$Version)
+        $dir = Join-Path $DownloadDir 'unpacked'
+        $log = Join-Path $LogDir ("unpack-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
+        if (Test-Path -LiteralPath $dir) { Remove-Item -LiteralPath $dir -Recurse -Force }
+        try {
+            $p = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -PassThru -ArgumentList @(
+                '/a', "`"$MsiPath`"", '/qn', '/norestart', "TARGETDIR=`"$dir`"", '/l*v', "`"$log`"")
+            [void]$p.Handle
+            if (-not $p.WaitForExit(600000)) { throw "Unpacking the MSI did not finish within 10 minutes. See $log" }
+            if ($p.ExitCode -ne 0) { throw "Could not unpack the MSI to read its .NET requirement (exit $($p.ExitCode)). See $log" }
+            return (Install-RequiredRuntime -Folder $dir -For "UniFi Endpoint $Version")
+        }
+        finally { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    }
+
+    function Get-InstallFolder {
+        $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine, [Microsoft.Win32.RegistryView]::Registry64)
+        $k = $base.OpenSubKey('SOFTWARE\UniFi Identity Standard')
+        $programFiles = if ($env:ProgramW6432) { $env:ProgramW6432 } else { $env:ProgramFiles }
+        foreach ($dir in @($(if ($k) { [string]$k.GetValue('InstallLocation') }), (Join-Path $programFiles 'UniFi Identity Standard'))) {
+            if ($dir -and (Test-Path -LiteralPath $dir)) { return $dir.TrimEnd('\') }
+        }
+        return $null
+    }
+
+    # A registered version is not proof the app works: the MSI finishes even
+    # when its service cannot start. Start it if needed; throw if it will not run.
+    function Assert-ServiceRunning {
+        $svc = Get-Service -Name $ServiceName -ErrorAction SilentlyContinue
+        if (-not $svc) { Write-Diag "WARNING: Service '$ServiceName' is not registered; cannot confirm UniFi Endpoint runs."; return }
+        if ($svc.StartType -eq 'Disabled') { Write-Diag "WARNING: Service '$ServiceName' is disabled on this device."; return }
+        try {
+            if ($svc.Status -ne 'Running') {
+                Write-Diag "Service '$ServiceName' is $($svc.Status). Starting it."
+                if ($svc.Status -eq 'Stopped') { $svc.Start() }
+                $svc.WaitForStatus('Running', [TimeSpan]::FromSeconds(60))
+            }
+            Start-Sleep -Seconds 5   # catch a service that starts and then dies
+            $svc.Refresh()
+        }
+        catch { throw "UniFi Endpoint is installed but its service '$ServiceName' does not start: $($_.Exception.Message)" }
+        if ($svc.Status -ne 'Running') { throw "UniFi Endpoint is installed but its service '$ServiceName' stopped again after starting." }
+        Write-Diag "Service '$ServiceName' is running."
+    }
+
+    # For a device whose UniFi Endpoint is already current: put back a missing
+    # runtime and check the service. Returns $true if the runtime was missing.
+    function Repair-CurrentInstall {
+        param([string]$Version)
+        $dir = Get-InstallFolder
+        $fixed = $false
+        if ($dir) { $fixed = Install-RequiredRuntime -Folder $dir -For "UniFi Endpoint $Version" }
+        else      { Write-Diag 'WARNING: Install folder not found; could not check the .NET requirement.' }
+        Assert-ServiceRunning
+        return $fixed
+    }
+
+#endregion
+
 #region ------------------------- Install / Remove -----------------------------
 
     function Invoke-Msi {
@@ -678,7 +879,14 @@ try {
     }
     # ------------- Install, already current: exit without downloading -------------
     elseif ($alreadyCurrent = Get-CurrentWithoutDownload -Installed $before) {
-        Write-DattoResult -Status 'UP_TO_DATE' -Message "UniFi Endpoint $alreadyCurrent already current; no download needed." -Version "$alreadyCurrent"
+        $fixed  = Repair-CurrentInstall -Version $alreadyCurrent
+        $status = if ($fixed) { 'REPAIRED' } else { 'UP_TO_DATE' }
+        $detail = if ($fixed) { 'already current; its missing .NET runtime was installed.' } else { 'already current; no download needed.' }
+        if ($script:RuntimeReboot) {
+            Write-Diag 'WARNING: Windows reports a reboot is required to finish. No reboot was forced.'
+            $status = "${status}_REBOOT_REQUIRED"
+        }
+        Write-DattoResult -Status $status -Message "UniFi Endpoint $alreadyCurrent $detail" -Version "$alreadyCurrent"
     }
     else {
         # ------------- Install / Reinstall -------------
@@ -693,14 +901,20 @@ try {
         if (($Mode -match '^(?i)install$') -and $newest -and ($newest -ge $targetVer)) {
             Write-Diag "Installed version $newest is current (available: $targetVer)."
             $c = Remove-StaleBundles -MsiPath $msi.Path
-            $status = if ($c.Reinstalled) { 'REINSTALLED' } else { 'UP_TO_DATE' }
-            if ($c.Reboot) {
+            $fixed = Repair-CurrentInstall -Version "$newest"
+            $status = if ($c.Reinstalled) { 'REINSTALLED' } elseif ($fixed) { 'REPAIRED' } else { 'UP_TO_DATE' }
+            if ($c.Reboot -or $script:RuntimeReboot) {
                 Write-Diag 'WARNING: Windows reports a reboot is required to finish. No reboot was forced.'
                 $status = "${status}_REBOOT_REQUIRED"
             }
             Write-DattoResult -Status $status -Message "UniFi Endpoint $newest already current." -Version "$newest"
         }
         else {
+            # Before anything is removed or replaced: if the runtime cannot be
+            # installed this throws, and the version in place stays as it is.
+            try { [void](Install-RuntimeForMsi -MsiPath $msi.Path -Version $msi.Version) }
+            catch { throw "UniFi Endpoint was not changed, because the .NET runtime it needs could not be confirmed. $($_.Exception.Message)" }
+
             $action = 'INSTALLED'
             if ($Mode -match '^(?i)reinstall$') {
                 $action = 'REINSTALLED'
@@ -762,7 +976,8 @@ try {
                             (($after | ForEach-Object { "$($_.DisplayName) v$($_.DisplayVersion) [$(if ($_.IsMsi) { 'MSI' } elseif ($_.IsBundle) { 'installer bundle' } else { 'other' }), $($_.View), $($_.ProductCode)]" }) -join '; ') +
                             ". Check them before using usrMode=Reinstall: it removes all of them and reinstalls with this component's variables, not the device's existing settings.")
             }
-            if ($result.Reboot) {
+            Assert-ServiceRunning
+            if ($result.Reboot -or $script:RuntimeReboot) {
                 Write-Diag 'WARNING: Windows reports a reboot is required to finish. No reboot was forced.'
                 $action = "${action}_REBOOT_REQUIRED"
             }
