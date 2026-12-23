@@ -14,8 +14,9 @@
       * Refuses any MSI that is not Authenticode-signed by Ubiquiti.
       * Before installing or updating, unpacks the MSI and reads which .NET
         runtime its *.runtimeconfig.json files ask for. If that major version is
-        missing, installs it from Microsoft (hash and signature checked). If it
-        cannot, stops there and leaves the installed version alone. Also run on
+        missing, or older than asked for (patch number included), installs the
+        latest patch from Microsoft (hash and signature checked). If it cannot,
+        stops there and leaves the installed version alone. Also run on
         a device that is already current.
       * Afterwards, checks that UniFi Endpoint's Windows service is running.
       * Reads the MSI's ProductVersion and compares it with what is installed:
