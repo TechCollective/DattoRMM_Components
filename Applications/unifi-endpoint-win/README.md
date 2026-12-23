@@ -2,7 +2,7 @@
 
 Deploys and updates Ubiquiti's UniFi Endpoint desktop agent on 64-bit Windows.
 
-> **Status: Not Validated.** 2026-10-01. Adds a pre-check so a device that is already current exits without downloading the installer; the version lookup was run against Ubiquiti's live link, not yet on a device through Datto. Earlier revisions (2026-09-24) changed the component from installing an attached MSI to installing *or updating* from Ubiquiti's signed download, and it keeps each device's settings on update. The first revision ran once on one internal device: the update succeeded but left a stale registration from Ubiquiti's `.exe` installer behind, which this revision now removes. The clean-up itself has been tested only against simulated inputs.
+> **Status: Not Validated.** 2026-12-23. Adds the .NET runtime and service checks. Their logic was run under Windows PowerShell 5.1 against Ubiquiti's 4.1.3 MSI and Microsoft's live downloads, with the runtime installer itself simulated; CI runs the real installer on a GitHub Windows runner. This revision has not yet run on a device through Datto. Earlier revisions have installed and updated UniFi Endpoint on devices.
 
 ## What it does
 
@@ -12,10 +12,12 @@ This component deploys Ubiquiti's **UniFi Endpoint** desktop agent, which used t
   1. **If UniFi Endpoint is already installed, checks first whether there is anything to do.** It asks Ubiquiti's download link for the latest version with HEAD requests, falling back to a bodyless GET where the server refuses HEAD, and reads the version from the installer's file name, without downloading it. If the installed version is current, it exits `UP_TO_DATE` in seconds. If the lookup fails, an installer-bundle clean-up is pending, or `usrSource=Attached`, it carries on with the full path below. This makes it cheap to schedule the component daily against every device with UniFi Endpoint.
   2. Gets the MSI. By default it downloads the latest release from Ubiquiti (`download.uid.ui.com`). If that fails, it falls back to an MSI attached to the component. `usrSource` controls this.
   3. **Refuses any MSI that isn't validly Authenticode-signed by Ubiquiti.** This check applies to the attached MSI as well as the downloaded one.
-  4. Reads the MSI's `ProductVersion` and compares it with the version in the registry. If the product isn't installed, it installs it. If the installed version is older, it upgrades in place. If the installed version is the same or newer, it does nothing. It **never downgrades.**
-  5. If the MSI refuses to upgrade in place (msiexec 1638), it removes the old version and then installs.
-  6. After msiexec returns, it checks the registry for the installed version.
-  7. **Removes the stale registration Ubiquiti's `.exe` installer leaves behind.** A device first set up from the `.exe` has a WiX Burn *bundle* registration (32-bit view, uninstaller in `C:\ProgramData\Package Cache\{GUID}\`) wrapping a hidden MSI. Our MSI upgrades that MSI but the bundle entry stays, so the device shows two versions. Once a newer MSI is verified, the component runs the bundle's own uninstaller quietly (`/uninstall /quiet /norestart`), only if it is inside the Package Cache and validly signed by Ubiquiti, and treats it as removed only when its registration is gone. If removing the bundle also removed the MSI, it installs the MSI again, keeping the device's settings. This also runs on devices that are already up to date.
+  4. **Installs the .NET runtime the new version needs, before touching UniFi Endpoint.** UniFi Endpoint 4.x needs Microsoft's .NET Desktop Runtime, and Ubiquiti's MSI neither installs it nor checks for it. When an install or update is due, the component unpacks the MSI (nothing is registered) and reads the requirement from the app's own `*.runtimeconfig.json` files, so it follows Ubiquiti when they move to another .NET version. If that **major** version is missing, it installs Microsoft's latest patch of it, after checking the published SHA512 hash and Microsoft's signature. A newer major version does not count: .NET 11 does not run an app built for .NET 10. **If the runtime can't be installed, the job fails and the installed UniFi Endpoint is left as it was.**
+  5. Reads the MSI's `ProductVersion` and compares it with the version in the registry. If the product isn't installed, it installs it. If the installed version is older, it upgrades in place. If the installed version is the same or newer, it does nothing. It **never downgrades.**
+  6. If the MSI refuses to upgrade in place (msiexec 1638), it removes the old version and then installs.
+  7. After msiexec returns, it checks the registry for the installed version, then checks that the `Identity Standard Service` Windows service is running, starting it if needed. The MSI reports success even when that service can't start, so the version alone doesn't prove the app works.
+  8. **Removes the stale registration Ubiquiti's `.exe` installer leaves behind.** A device first set up from the `.exe` has a WiX Burn *bundle* registration (32-bit view, uninstaller in `C:\ProgramData\Package Cache\{GUID}\`) wrapping a hidden MSI. Our MSI upgrades that MSI but the bundle entry stays, so the device shows two versions. Once a newer MSI is verified, the component runs the bundle's own uninstaller quietly (`/uninstall /quiet /norestart`), only if it is inside the Package Cache and validly signed by Ubiquiti, and treats it as removed only when its registration is gone. If removing the bundle also removed the MSI, it installs the MSI again, keeping the device's settings. This also runs on devices that are already up to date.
+- **A device that is already current gets the same two checks on every run**, reading the installed app's files. A missing runtime is installed (`REPAIRED`), and a service that won't start fails the job.
 - **Updates keep each device's existing settings.** When an update runs, the component reads the device's current settings from the registry and applies them again, instead of the component defaults. The settings kept are organization domain, launch at startup, Wi-Fi, VPN, auto-reconnect and the enforcement locks. Without this, an unattended update started by the version monitor would reset every device to the defaults. To force the component's own variables instead, set `usrKeepExistingSettings=0` or use Reinstall.
 - **The app's own update check is switched off by default** (`CHECK_UPDATE=0`). This applies to existing installs as well, because the component always sets it and never keeps the old value. Where end users don't have admin rights, the app can't install its own updates, so updates come from this component, started by `UniFi Endpoint - Version Behind Latest [Win]`.
 - **Uninstall** removes every matching MSI registration, then any Ubiquiti installer-bundle registration, and confirms nothing is left.
@@ -23,7 +25,7 @@ This component deploys Ubiquiti's **UniFi Endpoint** desktop agent, which used t
 
 It **never reboots.** Detection only matches registry entries whose publisher is Ubiquiti. It deliberately skips **UniFi Identity Enterprise**, which is a different product.
 
-Its only network calls go to Ubiquiti: the pre-check's header-only requests (`download.uid.ui.com` and the hosts it redirects to) and, when an install or update is needed, the MSI download. The script sends nothing anywhere else. Logs go to `C:\ProgramData\_automation\UniFiEndpoint\`: one transcript that rotates at 5 MB, plus the ten newest msiexec logs and the ten newest installer-bundle uninstall logs (`bundle-*.log`).
+Its network calls go to Ubiquiti and, only when a .NET runtime is missing, to Microsoft (`builds.dotnet.microsoft.com`, for the release list and the installer). The Ubiquiti calls are the pre-check's header-only requests (`download.uid.ui.com` and the hosts it redirects to) and, when an install or update is needed, the MSI download. The script sends nothing anywhere else. Logs go to `C:\ProgramData\_automation\UniFiEndpoint\`: one transcript that rotates at 5 MB, plus the ten newest msiexec logs and the ten newest installer-bundle uninstall logs (`bundle-*.log`).
 
 **This supersedes the existing `UniFi Endpoint [Win]` in the Component Library.** That version installs whichever MSI is attached to it, and it skips devices that already have the app, so it never updates anything. When this goes live, re-point any jobs and policies that use the old component, then delete the old one. Do not run both.
 
@@ -77,8 +79,9 @@ The boolean-style variables also accept `true`/`false`/`yes`/`no`. Any other val
 | Removed, then installed. This also covers Install mode when removing a stale installer-bundle registration took the MSI with it | `REINSTALLED` | 0 |
 | A stale installer-bundle registration could not be removed | The status above, plus a `WARNING:` line | 0 (Warning via post-condition) |
 | Any of the above, but Windows wants a reboot | `…_REBOOT_REQUIRED` plus a `WARNING:` line | 0 (Warning via post-condition) |
+| Already current, but the .NET runtime was missing and has been installed | `REPAIRED` | 0 |
 | Uninstalled and verified absent | `REMOVED` | 0 |
-| Bad input, no usable or signed MSI, msiexec error, or version not updated after install | `FAILED` | 1 |
+| Bad input, no usable or signed MSI, msiexec error, or version not updated after install. Also when the .NET runtime can't be installed (UniFi Endpoint is left unchanged), or the service won't run | `FAILED` | 1 |
 
 ## How to tell it worked
 
@@ -108,6 +111,10 @@ On a device first set up from Ubiquiti's `.exe`, the same run also prints `Remov
 
 ## Known limits
 
+- **It keeps the .NET runtime present, not patched.** If any patch of the right major version that meets the app's minimum is installed, it is left alone. Patching it is Windows Update's job. Uninstall leaves the runtime in place, because other apps may use it.
+- `usrSource=Attached` still needs to reach `builds.dotnet.microsoft.com` if the runtime is missing. On a site with no internet, install the runtime first.
+- Only the base and Desktop runtimes can be installed. If Ubiquiti starts to need another one (ASP.NET Core, say), the job fails and names it.
+- Unpacking the MSI needs about 300 MB of free disk space for a few seconds.
 - **The attachment goes stale.** In `Auto` mode it's only a fallback, and it will never downgrade, so a stale attachment is harmless. Once `Download` is proven, either delete the attachment or keep it for sites with no internet.
 - The download runs as SYSTEM and uses SYSTEM's proxy settings. If a site requires an authenticated proxy, use `usrSource=Attached`.
 - An app that is open during an upgrade may need a reboot before the upgrade finishes (3010). The script reports this and never forces a reboot.

@@ -1,17 +1,29 @@
 {
   "platform": "windows",
-  "description": "Installs UniFi Endpoint from Ubiquiti's live signed MSI as SYSTEM and checks it is registered. A second run must exit UP_TO_DATE through the pre-check without downloading the installer, which also proves Ubiquiti's link still yields a version from its file name. Bad usrMode and usrExtraMsiArgs values must be refused before msiexec runs, and Uninstall must leave nothing registered.",
+  "description": "Starts with no .NET Desktop Runtime on the machine, so the component must read the requirement from the MSI and install the runtime before UniFi Endpoint; the service must then be running. Removing the runtime again must be noticed and repaired although UniFi Endpoint is current. Installs UniFi Endpoint from Ubiquiti's live signed MSI as SYSTEM and checks it is registered. A second run must exit UP_TO_DATE through the pre-check without downloading the installer, which also proves Ubiquiti's link still yields a version from its file name. Bad usrMode and usrExtraMsiArgs values must be refused before msiexec runs, and Uninstall must leave nothing registered.",
   "variables": {
     "usrMode": "Install",
     "usrSource": "Download"
   },
   "steps": [
     {
+      "type": "command",
+      "label": "Remove every .NET Desktop Runtime",
+      "script": "tests/remove-desktop-runtime.ps1",
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "Desktop Runtime absent"
+      ]
+    },
+    {
       "type": "runComponent",
       "label": "Fresh install from the vendor download",
       "expectExitCode": 0,
       "outputContains": [
         "Signature valid:",
+        "Missing .NET runtime: Microsoft.WindowsDesktop.App",
+        "Required .NET runtime installed and verified.",
+        "Service 'Identity Standard Service' is running.",
         "STATUS=INSTALLED"
       ]
     },
@@ -27,7 +39,27 @@
       "expectExitCode": 0,
       "outputContains": [
         "No download needed.",
+        "Required .NET runtime is already installed.",
         "STATUS=UP_TO_DATE"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Remove the .NET Desktop Runtime again",
+      "script": "tests/remove-desktop-runtime.ps1",
+      "timeoutSeconds": 300,
+      "outputContains": [
+        "Desktop Runtime absent"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Current version, runtime missing: repaired",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Required .NET runtime installed and verified.",
+        "Service 'Identity Standard Service' is running.",
+        "STATUS=REPAIRED"
       ]
     },
     {
