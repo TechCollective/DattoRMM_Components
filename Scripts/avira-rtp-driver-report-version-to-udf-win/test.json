@@ -1,0 +1,201 @@
+{
+  "platforms": [
+    "windows"
+  ],
+  "description": "Proves bad input is refused, that a machine with neither product reports rtp:none and dbx:none, and that planted rtp1 and rtp2 drivers (registered, never started, with \\SystemRoot and \\??\\ paths) and a planted per-user Dropbox are read correctly, with MATCH only when the version matches and Dropbox is present. Also proves another component's UDF value is left alone and a failed write exits 2.",
+  "variables": {
+    "usrUdfNumber": "250"
+  },
+  "steps": [
+    {
+      "type": "runComponent",
+      "label": "Blank UDF number is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": ""
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "UDF number 0 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": "0"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "UDF number 301 is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": "301"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Non-numeric UDF number is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrUdfNumber": "ten"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrUdfNumber"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A target that is not a version is refused",
+      "expectExitCode": 1,
+      "variables": {
+        "usrTargetVersion": "latest"
+      },
+      "outputContains": [
+        "STATUS=REFUSED",
+        "usrTargetVersion"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "No Avira and no Dropbox is a success",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Result: rtp:none | dbx:none | ",
+        "STATUS=WRITTEN"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "The none result is in the UDF",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom250",
+      "matches": "^rtp:none \\| dbx:none \\| \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "command",
+      "label": "Plant two rtp drivers at the target version",
+      "script": "tests/plant-drivers.ps1",
+      "outputContains": [
+        "PLANTED rtp2"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Drivers at the target without Dropbox: reported, no MATCH",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Result: rtp1=1.1.2611.10207 2026-01-31 Stopped; rtp2=1.1.2611.10207 2026-01-31 Stopped | dbx:none | ",
+        "STATUS=WRITTEN"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Plant a per-user Dropbox",
+      "script": "tests/plant-dropbox.ps1",
+      "outputContains": [
+        "PLANTED Dropbox"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Target driver and Dropbox: MATCH",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Result: MATCH | rtp1=1.1.2611.10207 2026-01-31 Stopped; rtp2=1.1.2611.10207 2026-01-31 Stopped | dbx=283.4.6250 | ",
+        "per-user install",
+        "STATUS=WRITTEN"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "The MATCH line replaced the component's own earlier value",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom250",
+      "matches": "^MATCH \\| rtp1=1\\.1\\.2611\\.10207 2026-01-31 Stopped; rtp2=1\\.1\\.2611\\.10207 2026-01-31 Stopped \\| dbx=283\\.4\\.6250 \\| \\d{4}-\\d{2}-\\d{2}$"
+    },
+    {
+      "type": "runComponent",
+      "label": "Second run is harmless",
+      "expectExitCode": 0,
+      "outputContains": [
+        "Result: MATCH | ",
+        "STATUS=WRITTEN"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Another target version: no MATCH",
+      "expectExitCode": 0,
+      "variables": {
+        "usrTargetVersion": "1.1.2611.10208"
+      },
+      "outputContains": [
+        "Result: rtp1=1.1.2611.10207",
+        "dbx=283.4.6250",
+        "STATUS=WRITTEN"
+      ]
+    },
+    {
+      "type": "command",
+      "label": "Plant a value someone else wrote in UDF 251",
+      "run": "New-ItemProperty -Path HKLM:\\SOFTWARE\\CentraStage -Name Custom251 -Value 'someone else wrote this' -Force | Out-Null"
+    },
+    {
+      "type": "runComponent",
+      "label": "A value this component did not write is refused",
+      "expectExitCode": 3,
+      "variables": {
+        "usrUdfNumber": "251"
+      },
+      "outputContains": [
+        "STATUS=FOREIGN_VALUE",
+        "Nothing was changed"
+      ]
+    },
+    {
+      "type": "registry",
+      "label": "That value is untouched",
+      "path": "HKLM:\\SOFTWARE\\CentraStage",
+      "name": "Custom251",
+      "equals": "someone else wrote this"
+    },
+    {
+      "type": "command",
+      "label": "Deny SYSTEM writes to the UDF key",
+      "script": "tests/deny-udf-write.ps1",
+      "outputContains": [
+        "DENIED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "A failed UDF write is not reported as success",
+      "expectExitCode": 2,
+      "outputContains": [
+        "STATUS=WRITE_FAILED"
+      ]
+    },
+    {
+      "type": "runComponent",
+      "label": "Tier 2 (a runner has no Datto AV): an internal workstation with Datto AV shows its real driver versions, Running, in the chosen Datto UDF",
+      "tier": 2,
+      "expectExitCode": 0,
+      "outputContains": [
+        "Running",
+        "STATUS=WRITTEN"
+      ]
+    }
+  ]
+}
