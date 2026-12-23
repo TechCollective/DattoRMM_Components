@@ -487,7 +487,8 @@ try {
     # Installs Microsoft's latest patch of one major version. The Desktop Runtime
     # installer carries the base runtime too, so it covers both frameworks.
     function Install-DesktopRuntime {
-        param([version]$Version)
+        param($Need)
+        $Version = $Need.Version
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         $channel = "$($Version.Major).$($Version.Minor)"
         $rid     = "win-$(Get-NativeArch)"
@@ -515,13 +516,19 @@ try {
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
                 throw ".NET installer is not validly signed by Microsoft (status $($sig.Status))."
             }
-            $log = Join-Path $LogDir ("dotnet-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
-            $p = Start-Process -FilePath $exe -ArgumentList @('/install', '/quiet', '/norestart', '/log', "`"$log`"") -PassThru
-            [void]$p.Handle   # without this, ExitCode can be empty once the process ends
-            if (-not $p.WaitForExit(600000)) { throw ".NET Desktop Runtime installer did not finish within 10 minutes. See $log" }
-            Write-Diag ".NET Desktop Runtime $($best.version) installer exit code: $($p.ExitCode)"
-            if (@(0, 1638, 1641, 3010) -notcontains $p.ExitCode) { throw ".NET Desktop Runtime installer failed (exit $($p.ExitCode)). See $log" }
-            if (@(1641, 3010) -contains $p.ExitCode) { $script:RuntimeReboot = $true }
+            # /install does nothing, and exits 0, when this version is registered
+            # but its files are gone. /repair puts the files back.
+            foreach ($action in @('install', 'repair')) {
+                $log = Join-Path $LogDir ("dotnet-{0:yyyyMMdd-HHmmss}-{1}.log" -f (Get-Date), $action)
+                $p = Start-Process -FilePath $exe -ArgumentList @("/$action", '/quiet', '/norestart', '/log', "`"$log`"") -PassThru
+                [void]$p.Handle   # without this, ExitCode can be empty once the process ends
+                if (-not $p.WaitForExit(600000)) { throw ".NET Desktop Runtime $action did not finish within 10 minutes. See $log" }
+                Write-Diag ".NET Desktop Runtime $($best.version) $action exit code: $($p.ExitCode)"
+                if (@(0, 1638, 1641, 3010) -notcontains $p.ExitCode) { throw ".NET Desktop Runtime $action failed (exit $($p.ExitCode)). See $log" }
+                if (@(1641, 3010) -contains $p.ExitCode) { $script:RuntimeReboot = $true }
+                if (Test-RuntimeInstalled $Need) { break }
+                if ($action -eq 'install') { Write-Diag 'The runtime is registered but its files are missing. Repairing it.' }
+            }
         }
         finally { Remove-Item -LiteralPath $exe -Force -ErrorAction SilentlyContinue }
     }
@@ -541,7 +548,7 @@ try {
                 throw "$For needs $($m.Name) $($m.Version), which this component cannot install."
             }
             if (Test-RuntimeInstalled $m) { continue }   # an earlier pass covered it
-            Install-DesktopRuntime -Version $m.Version
+            Install-DesktopRuntime -Need $m
             if (-not (Test-RuntimeInstalled $m)) { throw "The .NET installer finished, but $($m.Name) $($m.Version) is still missing." }
         }
         Write-Diag 'Required .NET runtime installed and verified.'

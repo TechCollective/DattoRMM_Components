@@ -1,6 +1,6 @@
 {
   "platform": "windows",
-  "description": "Starts with no .NET Desktop Runtime on the machine, so the component must read the requirement from the MSI and install the runtime before UniFi Endpoint; the service must then be running. Removing the runtime again must be noticed and repaired although UniFi Endpoint is current. Installs UniFi Endpoint from Ubiquiti's live signed MSI as SYSTEM and checks it is registered. A second run must exit UP_TO_DATE through the pre-check without downloading the installer, which also proves Ubiquiti's link still yields a version from its file name. Bad usrMode and usrExtraMsiArgs values must be refused before msiexec runs, and Uninstall must leave nothing registered.",
+  "description": "Starts with no .NET Desktop Runtime on the machine, so the component must read the requirement from the MSI and install the runtime before UniFi Endpoint; the service must then be running. Deleting the runtime's files afterwards must be noticed and repaired although UniFi Endpoint is current. Installs UniFi Endpoint from Ubiquiti's live signed MSI as SYSTEM and checks it is registered. A second run must exit UP_TO_DATE through the pre-check without downloading the installer, which also proves Ubiquiti's link still yields a version from its file name. Bad usrMode and usrExtraMsiArgs values must be refused before msiexec runs, and Uninstall must leave nothing registered.",
   "variables": {
     "usrMode": "Install",
     "usrSource": "Download"
@@ -45,18 +45,15 @@
     },
     {
       "type": "command",
-      "label": "Remove the .NET Desktop Runtime again",
-      "script": "tests/remove-desktop-runtime.ps1",
-      "timeoutSeconds": 300,
-      "outputContains": [
-        "Desktop Runtime absent"
-      ]
+      "label": "Delete the runtime's files, leaving it registered",
+      "run": "Stop-Service 'Identity Standard Service' -Force; Remove-Item \"$env:ProgramFiles\\dotnet\\shared\\Microsoft.WindowsDesktop.App\" -Recurse -Force"
     },
     {
       "type": "runComponent",
       "label": "Current version, runtime missing: repaired",
       "expectExitCode": 0,
       "outputContains": [
+        "Repairing it.",
         "Required .NET runtime installed and verified.",
         "Service 'Identity Standard Service' is running.",
         "STATUS=REPAIRED"

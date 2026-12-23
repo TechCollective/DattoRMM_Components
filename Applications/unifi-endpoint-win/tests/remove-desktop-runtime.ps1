@@ -12,6 +12,13 @@ foreach ($e in @(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
     $p = Start-Process -FilePath $e.BundleCachePath -ArgumentList '/uninstall', '/quiet', '/norestart' -Wait -PassThru
     Write-Output "Exit code $($p.ExitCode)"
 }
+# A Visual Studio or SDK install shares the same MSIs and keeps them registered.
+foreach ($e in @(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue |
+        Where-Object { $_.DisplayName -like 'Microsoft Windows Desktop Runtime*' -and $_.PSChildName -like '{*}' -and $_.WindowsInstaller -eq 1 })) {
+    Write-Output "Removing MSI $($e.DisplayName)"
+    $p = Start-Process -FilePath msiexec.exe -ArgumentList '/x', $e.PSChildName, '/qn', '/norestart', 'IGNOREDEPENDENCIES=ALL' -Wait -PassThru
+    Write-Output "Exit code $($p.ExitCode)"
+}
 $dir = Join-Path $env:ProgramFiles 'dotnet\shared\Microsoft.WindowsDesktop.App'
 if (Test-Path $dir) { Remove-Item -Path $dir -Recurse -Force }
 if (Test-Path $dir) { Write-Output 'Desktop Runtime still present'; exit 1 }
