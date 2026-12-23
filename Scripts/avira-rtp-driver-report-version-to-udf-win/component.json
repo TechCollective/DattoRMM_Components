@@ -1,0 +1,30 @@
+{
+  "general": {
+    "name": "Avira RTP Driver - Report Version to UDF [Win]",
+    "category": "scripts",
+    "description": "Writes the Avira (Datto AV) rtp driver versions and Dropbox version to a UDF, flagged MATCH at a target version. Read-only otherwise.\nSource: https://github.com/TechCollective/DattoRMM_Components/tree/main/Scripts/avira-rtp-driver-report-version-to-udf-win",
+    "uid": "",
+    "hash": "",
+    "version": "1",
+    "timeout": "120",
+    "securityLevel": "1",
+    "installType": "powershell"
+  },
+  "body": "avira-rtp-driver-report-version-to-udf-win.ps1",
+  "variables": [
+    {
+      "name": "usrUdfNumber",
+      "type": "string",
+      "direction": "false",
+      "description": "Required. The UDF to write, 1 to 300. Pick one that is free on every device; a value another component or a person wrote is never overwritten.",
+      "defaultVal": ""
+    },
+    {
+      "name": "usrTargetVersion",
+      "type": "string",
+      "direction": "false",
+      "description": "The rtp driver version to flag. MATCH is written when a driver has exactly this version and Dropbox is installed.",
+      "defaultVal": "1.1.2611.10207"
+    }
+  ]
+}
